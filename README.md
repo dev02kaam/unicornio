@@ -55,6 +55,12 @@ Las cuentas demo usan exclusivamente la contraseña `Demo1234!`. Nunca ejecutes 
 
 ## Production
 
+En Render, configura **Build Command** como `npm ci` y **Start Command** como `npm start` (Settings > Build & Deploy). El arranque de production usa las variables del servicio y no necesita `.env` ni `.env.local`.
+
+Mantén `NODE_ENV=production` y Node.js 24. Si el servicio tiene `NODE_VERSION`, usa `24` o elimina esa variable para respetar `.node-version`; Render da prioridad a `NODE_VERSION`.
+
+`npm run dev` queda reservado al desarrollo local: carga `.env.local` de forma opcional mediante `dotenv` y despues la configuracion base de `.env`, sin sobrescribir las variables ya definidas en el entorno. Un `.env.local` ausente no se registra en el watcher de Node.js.
+
 `APP_PROFILE=production` falla al arrancar si faltan PostgreSQL, TLS `verify-full`, secretos de sesion, proveedor de claves o plazos de retencion; tambien rechaza semillas, registro publico, preview, migraciones automaticas y `DATA_FILE`. `DATABASE_CA` es opcional cuando el certificado encadena con las autoridades raiz de Node.js. Mientras `REAL_DATA_PILOT_ENABLED=false`, todos los roles usan su correo y contrasena de PostgreSQL, incluido ADMIN, sin OIDC ni TOTP.
 
 Las migraciones se ejecutan con `npm run migrate` y `MIGRATION_DATABASE_URL`; la aplicacion no aplica DDL al arrancar. La instancia PostgreSQL puede ser la misma. Por defecto, aplicacion, DDL, retencion y mantenimiento usan roles distintos. Un despliegue inicial sin datos reales puede optar explicitamente por un unico usuario con `ALLOW_SHARED_DATABASE_ROLE=true`; el piloto real rechaza esta excepcion.
