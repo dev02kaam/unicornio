@@ -42,6 +42,7 @@ async function authenticateRequest(req, _res, next, { config, repository }) {
       });
     }
 
+    database.refreshDemoPlacements();
     const user = findUserById(userId);
 
     if (

@@ -25,7 +25,7 @@ const {
 async function listDefinitionsController(req, res, next) {
   try {
     const catalog = await listQuestionnaireDefinitions(req.user);
-    return sendSuccess(res, catalog, 'Cuestionarios cargados.');
+    return sendSuccess(res, catalog, 'Procesos de evaluación cargados.');
   } catch (error) {
     return next(error);
   }
@@ -97,7 +97,7 @@ async function getCampaignMonitorController(req, res, next) {
 async function listStudentAssignmentsController(req, res, next) {
   try {
     const assignments = await listStudentAssignments(req.user);
-    return sendSuccess(res, { assignments }, 'Cuestionarios del alumno cargados.');
+    return sendSuccess(res, { assignments }, 'Procesos de evaluación del alumno cargados.');
   } catch (error) {
     return next(error);
   }
@@ -106,7 +106,7 @@ async function listStudentAssignmentsController(req, res, next) {
 async function startAttemptController(req, res, next) {
   try {
     const attempt = await startAttempt(req.params.participantId, req.user);
-    return sendSuccess(res, attempt, 'Cuestionario iniciado.', 201);
+    return sendSuccess(res, attempt, 'Proceso de evaluación iniciado.', 201);
   } catch (error) {
     return next(error);
   }
@@ -124,7 +124,7 @@ async function saveAnswerController(req, res, next) {
 async function submitAttemptController(req, res, next) {
   try {
     const result = await submitAttempt(req.params.attemptId, req.user);
-    return sendSuccess(res, result, 'Cuestionario enviado.');
+    return sendSuccess(res, result, 'Proceso de evaluación enviado.');
   } catch (error) {
     return next(error);
   }

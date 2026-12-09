@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cuestionarios | Proyecto Unicornio</title>
+    <title>Campañas de evaluación | Proyecto Unicornio</title>
     <meta name="theme-color" content="#0F1833" />
     <link rel="icon" type="image/png" sizes="64x64" href="/assets/companions/favicon-64.png" />
     <link rel="apple-touch-icon" href="/assets/companions/favicon-192.png" />
@@ -39,11 +39,11 @@
         </a>
         <div class="hero-copy">
           <span class="badge">Área profesional · <strong id="account-name">Profesional</strong></span>
-          <h1>Cuestionarios</h1>
+          <h1>Campañas de evaluación</h1>
           <p class="dashboard-subtitle">Prepara campañas, supervisa sesiones y revisa alertas dentro del mismo espacio de Proyecto Unicornio.</p>
-          <nav class="action-row dashboard-links icon-navigation" aria-label="Navegación de cuestionarios">
+          <nav class="action-row dashboard-links icon-navigation" aria-label="Navegación de procesos de evaluación">
             <a class="button secondary" href="/dashboard.html">Inicio</a>
-            <a class="button secondary" aria-current="page" href="/questionnaires.html">Cuestionarios</a>
+            <a class="button secondary" aria-current="page" href="/questionnaires.html">Campañas</a>
             <a class="button secondary" href="/consents.html">Consentimientos</a>
             <a class="button secondary" href="/notifications.html">Notificaciones <span id="notification-count" class="nav-count" hidden>0</span></a>
             <button id="logout-button" class="button secondary compact-button" type="button">Salir</button>
@@ -61,7 +61,7 @@
 
       <section id="pilot-disabled" class="pilot-gate card" hidden>
         <span class="eyebrow">Área protegida</span>
-        <h1>Los cuestionarios están desactivados</h1>
+        <h1>Los procesos de evaluación están desactivados</h1>
         <p id="pilot-disabled-message">Este entorno no admite todavía sesiones con datos reales.</p>
         <p>Configura PostgreSQL, la clave de cifrado y <code>QUESTIONNAIRE_PILOT_ENABLED=true</code> para habilitar sesiones supervisadas.</p>
         <a class="button secondary" href="/dashboard.html">Volver al dashboard</a>
@@ -162,7 +162,7 @@
         <header class="operations-heading">
           <div>
             <span class="eyebrow">Estado operativo</span>
-            <h1>Campañas de cuestionarios</h1>
+            <h1>Campañas de procesos de evaluación</h1>
             <p>Esta vista muestra actividad y estados. El centro y la administración no tienen acceso ordinario a respuestas ni resultados.</p>
           </div>
         </header>
@@ -202,7 +202,7 @@
             </div>
 
             <fieldset class="questionnaire-catalog-fieldset">
-              <legend>Qué cuestionarios se harán</legend>
+              <legend>Qué procesos de evaluación se harán</legend>
               <div class="catalog-toolbar">
                 <p>Elige por separado las franjas de edad de cada área. Cada alumno recibirá únicamente una versión que hayas activado para su edad.</p>
                 <label>
@@ -223,13 +223,13 @@
             <h3 id="campaign-summary-title">Sesión preparada</h3>
             <ol class="campaign-summary-steps">
               <li><span>1</span><div><strong>Centro y grupo</strong><small id="campaign-summary-group">Selecciona un grupo</small></div></li>
-              <li><span>2</span><div><strong>Cuestionarios</strong><small id="campaign-summary-count">0 áreas · 0 franjas</small></div></li>
+              <li><span>2</span><div><strong>Procesos de evaluación</strong><small id="campaign-summary-count">0 áreas · 0 franjas</small></div></li>
               <li><span>3</span><div><strong>Consentimiento familiar</strong><small>Se solicitará automáticamente al crear la campaña.</small></div></li>
               <li><span>4</span><div><strong>Apertura</strong><small>Solo podrán entrar los alumnos con consentimiento aceptado.</small></div></li>
             </ol>
           </aside>
         </div>
-        <p class="form-note">Los cuestionarios son instrumentos experimentales de cribado y no constituyen un diagnóstico.</p>
+        <p class="form-note">Los procesos de evaluación son instrumentos experimentales de cribado y no constituyen un diagnóstico.</p>
         <div id="campaign-form-status" class="inline-status" role="status" aria-live="polite"></div>
         <div class="action-row dialog-actions">
           <button class="button primary" type="submit">Crear y solicitar consentimientos</button>

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Evaluación | Proyecto Unicornio</title>
+  <link rel="icon" href="/assets/companions/favicon-64.png">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/cosmos.css">
+  <link rel="stylesheet" href="/css/evaluation-design.css">
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/evaluation-design.js" defer></script>
+</head>
+<body data-native-selects>
+  <div class="design-shell">
+    <a class="skip-link" href="#design-workspace">Saltar al contenido principal</a>
+    <header class="design-header">
+      <a href="/dashboard.html"><img src="/assets/brand/logo_proyecto_unicornio_horizontal_limpio.png" alt="Proyecto Unicornio, inicio"></a>
+    </header>
+    <nav id="design-navigation" class="dashboard-links" aria-label="Navegación principal"></nav>
+    <p id="design-status" role="status">Cargando…</p>
+    <main id="design-workspace" tabindex="-1" hidden>
+      <section id="bank-panel" class="design-card" aria-labelledby="bank-title" hidden>
+        <div class="design-row"><h1 id="bank-title">Banco de preguntas</h1><div class="design-actions">
+          <button class="button secondary" id="manage-categories">Gestionar categorías</button>
+          <button class="button primary" id="new-question">Nueva pregunta</button></div></div>
+        <div class="design-fields">
+          <label>Buscar pregunta<input type="search" id="bank-search" placeholder="Palabras del enunciado"></label>
+          <label>Categoría<select id="bank-category"></select></label>
+          <label>Etapa<select id="bank-stage"></select></label>
+        </div>
+        <p id="bank-count" class="design-meta" aria-live="polite"></p>
+        <div class="data-table-wrap"><table class="data-table design-table" aria-labelledby="bank-title">
+          <thead><tr><th scope="col">Pregunta</th><th scope="col">Categoría</th><th scope="col">Etapa</th>
+            <th scope="col">Edad</th><th scope="col">Audio</th><th scope="col">Versión</th><th scope="col">Acción</th></tr></thead>
+          <tbody id="bank-list"></tbody>
+        </table></div>
+        <div class="design-pager"><button class="button secondary" id="bank-prev">Anterior</button><button class="button secondary" id="bank-next">Siguiente</button></div>
+      </section>
+      <section id="process-panel" class="design-card" aria-labelledby="processes-title" hidden>
+        <div class="design-row"><h1 id="processes-title">Procesos</h1>
+          <button class="button primary" id="new-process" type="button">Nuevo proceso</button></div>
+        <div class="design-fields">
+          <label>Buscar proceso<input type="search" id="process-search" placeholder="Nombre del proceso"></label>
+          <label>Estado<select id="process-filter"><option value="">Todos los estados</option>
+            <option value="draft">Borrador</option><option value="published">Publicado</option></select></label>
+        </div>
+        <p id="process-count" class="design-meta" aria-live="polite"></p>
+        <div class="data-table-wrap"><table class="data-table design-table" aria-label="Procesos de evaluación">
+          <thead><tr><th scope="col">Nombre</th><th scope="col">Curso</th><th scope="col">Trimestre</th>
+            <th scope="col">Etapa</th><th scope="col">Preguntas</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
+          <tbody id="process-list"></tbody>
+        </table></div>
+        <div class="design-pager"><button class="button secondary" id="process-prev">Anterior</button><button class="button secondary" id="process-next">Siguiente</button></div>
+      </section>
+    </main>
+    <dialog id="process-dialog" class="design-dialog process-dialog" aria-labelledby="process-editor-title">
+        <div class="design-row"><h2 id="process-editor-title">Nuevo proceso</h2><div class="design-actions">
+          <button class="button secondary" id="duplicate-process" type="button">Duplicar como borrador</button>
+          <button class="button secondary" id="close-process" type="button">Cerrar</button></div></div>
+        <form id="process-form">
+          <fieldset id="process-fields">
+            <label>Nombre del proceso<input id="process-title" required maxlength="120" placeholder="Nombre para identificar el proceso"></label>
+            <div class="design-fields">
+              <label>Curso académico<select id="process-year" required></select></label>
+              <label>Trimestre<select id="process-term"><option value="1">Primer trimestre</option><option value="2">Segundo trimestre</option><option value="3">Tercer trimestre</option></select></label>
+            </div>
+            <div id="picker-fields" class="design-picker">
+              <label>Buscar en el banco<input type="search" id="picker-search" placeholder="Enunciado o categoría"></label>
+              <div class="design-fields">
+                <label>Categoría<select id="picker-category"></select></label>
+                <label>Etapa<select id="picker-stage"></select></label>
+              </div>
+              <p id="stage-note" class="design-meta" role="status"></p>
+              <div class="design-fields"><label>Pregunta para añadir<select id="picker"></select></label><button class="button secondary" id="add-question" type="button">Añadir al proceso</button></div>
+            </div>
+          </fieldset>
+          <h3>Orden de las preguntas</h3>
+          <ol id="process-items" class="bank-list ordered-list"></ol>
+          <p id="selection-note" class="design-meta"></p>
+          <div id="process-edit-actions">
+            <label class="inline-check"><input type="checkbox" id="approval"> He revisado y apruebo los enunciados, los audios, las opciones, sus puntuaciones y la combinación de preguntas.</label>
+            <div class="design-actions"><button class="button secondary" type="submit" value="save">Guardar borrador</button><button class="button primary" type="submit" value="publish">Publicar proceso</button></div>
+          </div>
+        </form>
+        <p id="process-status" role="status"></p>
+    </dialog>
+  </div>
+  <dialog id="question-dialog" class="design-dialog" aria-labelledby="editor-title">
+    <form id="question-form">
+      <div class="design-row"><h2 id="editor-title">Nueva pregunta</h2><button class="button secondary" id="close-question" type="button">Cerrar</button></div>
+      <label id="version-field">Versión de la pregunta<select id="question-version"></select></label>
+      <fieldset id="question-fields">
+        <label>Enunciado<textarea id="question-text" rows="3" maxlength="800" required></textarea></label>
+        <div class="design-fields">
+          <label>Categoría<select id="question-category" required></select></label>
+          <button id="inline-category" class="button secondary" type="button">+ Nueva categoría</button>
+          <label>Etapa<select id="question-stage" required></select></label>
+        </div>
+        <div class="design-fields">
+          <label>Edad mínima<input id="age-min" type="number" min="9" max="18" required></label>
+          <label>Edad máxima<input id="age-max" type="number" min="9" max="18" required></label>
+        </div>
+        <h3>Audio de la pregunta</h3>
+        <label>Archivo de audio · MP3 o WAV, hasta 4 MB<input id="audio-file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav"></label>
+        <label class="inline-check" id="remove-audio-field"><input type="checkbox" id="remove-audio"> Retirar el audio en esta versión</label>
+      </fieldset>
+      <label id="voice-preview-field" hidden>Voz para escuchar<select id="voice-preview"></select></label>
+      <audio controls preload="metadata" id="audio-preview" aria-label="Escuchar audio de la pregunta" hidden></audio>
+      <fieldset id="option-fields">
+        <h3>Opciones de respuesta</h3>
+        <div id="question-options"></div>
+        <button type="button" class="button secondary" id="add-option">Añadir opción</button>
+      </fieldset>
+      <p id="question-status" role="status"></p>
+      <button class="button primary" id="save-question" type="submit">Guardar pregunta</button>
+    </form>
+  </dialog>
+  <dialog id="categories-dialog" class="design-dialog" aria-labelledby="categories-title">
+    <div class="design-row"><h2 id="categories-title">Gestionar categorías</h2>
+      <button id="close-categories" class="button secondary" type="button">Cerrar</button></div>
+    <form id="category-form" class="design-fields">
+      <label>Nombre de la categoría<input id="category-name" maxlength="120" required></label>
+      <button class="button primary" type="submit">Crear categoría</button>
+    </form>
+    <p id="category-status" role="status"></p>
+    <ul class="bank-list" id="category-list"></ul>
+  </dialog>
+</body>
+</html>

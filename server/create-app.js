@@ -13,6 +13,7 @@ const { assignmentsRouter } = require('./routes/assignments.routes');
 const { consentsRouter } = require('./routes/consents.routes');
 const { deletionImpactRouter } = require('./routes/deletion-impact.routes');
 const { questionnairesRouter } = require('./routes/questionnaires.routes');
+const { staffTabletsRouter, classroomRouter } = require('./routes/classroom-tablets.routes');
 const { notFoundMiddleware, errorMiddleware } = require('./middlewares/error.middleware');
 const { invitationsRouter } = require('./routes/invitations.routes');
 const {
@@ -48,6 +49,7 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
         scriptSrcAttr: ["'none'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
+        mediaSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -76,6 +78,11 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
   app.use(enforceAbsoluteSessionLifetime(config));
   app.use(requestSecurityMiddleware(config));
   app.use('/api', csrfSynchronisedProtection);
+  app.get(['/evaluation-design.html', '/banco-de-trabajo.html'], (_req, res) => res.redirect('/banco-de-preguntas.html'));
+  app.get(['/banco-de-preguntas.html', '/procesos.html'], (_req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'evaluation-design.html'));
+  });
+  app.get('/aula.html', (_req,res) => res.sendFile(path.join(__dirname,'..','public','questionnaire.html')));
   app.use(express.static(path.join(__dirname, '..', 'public'), {
     dotfiles: 'ignore',
     index: false,
@@ -86,6 +93,9 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
   app.use('/api/auth', authRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/users', usersRouter);
+  app.use('/api/territory', require('./routes/territory.routes').territoryRouter);
+  app.use('/api/tabletas', staffTabletsRouter);
+  app.use('/api/aula', classroomRouter);
   app.use('/api/centers', centersRouter);
   app.use('/api/groups', groupsRouter);
   app.use('/api', assignmentsRouter);

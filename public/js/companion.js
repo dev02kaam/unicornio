@@ -782,9 +782,13 @@
     const permissions = {
       '/dashboard.html': ['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL', 'FAMILY', 'STUDENT'],
       '/users.html': ['ADMIN'],
+      '/territorio.html': ['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL'],
       '/centers.html': ['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL'],
       '/groups.html': ['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL', 'STUDENT'],
       '/questionnaires.html': ['ADMIN', 'SCHOOL', 'PROFESSIONAL'],
+      '/banco-de-preguntas.html': ['PROFESSIONAL'],
+      '/procesos.html': ['PROFESSIONAL'],
+      '/seguimiento-trimestral.html': ['PROFESSIONAL'],
       '/questionnaire.html': ['STUDENT'],
       '/consents.html': ['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL', 'FAMILY', 'STUDENT'],
       '/notifications.html': ['PROFESSIONAL', 'FAMILY'],

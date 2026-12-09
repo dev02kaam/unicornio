@@ -577,11 +577,12 @@ function renderGroupMembers(groupUsers) {
       ({ user, assignment }, index) => `
         <article class="user-row user-row--compact" style="animation-delay:${index * 60}ms">
           <div>
-            <strong>${escapeDynamicHtml(user.name)}</strong>
-            <span>${escapeDynamicHtml(user.email)}</span>
+            <strong>${escapeDynamicHtml(user.role === 'STUDENT' ? 'ID ' + user.id : user.name)}</strong>
+            ${user.role === 'STUDENT' ? '' : `<span>${escapeDynamicHtml(user.email)}</span>`}
           </div>
           <div class="user-meta">
             <span>${escapeDynamicHtml(assignment.role)}</span>
+              ${user.role === 'STUDENT' && ['SCHOOL','ADMIN'].includes(getTokenRole()) ? `<a class="button secondary button-small" href="/territorio.html?alumno=${encodeURIComponent(user.id)}">Ver traslados</a>` : ''}
             ${editable ? `<button class="button secondary button-small" type="button" data-group-remove="${escapeDynamicHtml(user.id)}">Quitar</button>` : ''}
           </div>
         </article>
@@ -632,6 +633,7 @@ function renderAvailableUsers(centerUsers, groupUsers) {
         PROFESSIONAL: 'Profesional',
       };
       const role = String(entry.user.role || '').toUpperCase();
+      if (role === 'STUDENT') return `<option value="${escapeDynamicHtml(entry.user.id)}">Alumno · ID ${escapeDynamicHtml(entry.user.id)}</option>`;
       return `<option value="${escapeDynamicHtml(entry.user.id)}">${escapeDynamicHtml(entry.user.name)} · ${escapeDynamicHtml(roleLabels[role] || role)} (${escapeDynamicHtml(entry.user.email)})</option>`;
     })
     .join('');
@@ -1126,6 +1128,13 @@ addUserToGroupButton?.addEventListener('click', async () => {
 async function init() {
   try {
     await sessionReady;
+    const role = getTokenRole();
+    const query = new URLSearchParams(location.search);
+    if (['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL'].includes(role) && (query.get('gestion') !== '1' || role === 'PROFESSIONAL')) {
+      query.delete('gestion');
+      location.replace('/territorio.html' + (query.size ? '?' + query.toString() : ''));
+      return;
+    }
     initializeFormHelpers();
     await loadProfile();
     await loadAccountSheet();
@@ -1138,7 +1147,6 @@ async function init() {
 
     renderFilterBuilder();
 
-    const query = new URLSearchParams(window.location.search);
     const queryGroupId = query.get('groupId');
     if (queryGroupId) {
       selectedGroupId = queryGroupId;

@@ -1,4 +1,4 @@
-﻿const profileButton = document.getElementById('profile-button');
+const profileButton = document.getElementById('profile-button');
 const profileModal = document.getElementById('profile-modal');
 const profileCloseButton = document.getElementById('profile-close-button');
 const modalLogoutButton = document.getElementById('modal-logout-button');
@@ -198,22 +198,24 @@ function renderDashboardQuickActions(role) {
   if (normalizedRole === 'ADMIN') {
     actions.push(
       { label: 'Usuarios', href: '/users.html', icon: 'users' },
-      { label: 'Centros', href: '/centers.html', icon: 'school' },
-      { label: 'Grupos', href: '/groups.html', icon: 'groups' },
+      { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
       { label: 'Piloto', href: '/questionnaires.html', icon: 'consent' },
       { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
       { label: 'Texto legal', href: '/legal.html', icon: 'legal' },
     );
   } else if (normalizedRole === 'SCHOOL' || normalizedRole === 'TEACHER') {
     actions.push(
-      { label: 'Mi centro', href: '/centers.html', icon: 'school' },
-      { label: 'Grupos', href: '/groups.html', icon: 'groups' },
+      { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
       ...(normalizedRole === 'SCHOOL' ? [{ label: 'Piloto', href: '/questionnaires.html', icon: 'consent' }] : []),
       { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
     );
   } else if (normalizedRole === 'PROFESSIONAL') {
     actions.push(
-      { label: 'Cuestionarios', href: '/questionnaires.html', icon: 'consent' },
+      { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
+      { label: 'Banco de preguntas', href: '/banco-de-preguntas.html', icon: 'bank' },
+      { label: 'Procesos', href: '/procesos.html', icon: 'questionnaire' },
+      { label: 'Seguimiento trimestral', href: '/seguimiento-trimestral.html', icon: 'columns' },
+      { label: 'Campañas', href: '/questionnaires.html', icon: 'calendar' },
       { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
       { label: 'Notificaciones', href: '/notifications.html', icon: 'profile' },
     );
@@ -225,7 +227,7 @@ function renderDashboardQuickActions(role) {
     );
   } else if (normalizedRole === 'STUDENT') {
     actions.push(
-      { label: 'Cuestionarios', href: '/questionnaire.html', icon: 'consent' },
+      { label: 'Procesos de evaluación', href: '/questionnaire.html', icon: 'consent' },
       { label: 'Mi perfil', href: '/child.html', icon: 'profile' },
     );
   }
@@ -329,7 +331,7 @@ function renderStudentOptions(students, selectedId = '') {
   adminStudentSelect.disabled = false;
   adminStudentSelect.innerHTML = `
     <option value="">Selecciona un estudiante</option>
-    ${students.map((student) => `<option value="${escapeDashboardMarkup(student.id)}" ${String(student.id) === String(selectedId) ? 'selected' : ''}>${escapeDashboardMarkup(student.name)} (${escapeDashboardMarkup(student.email)})</option>`).join('')}
+    ${students.map((student) => `<option value="${escapeDashboardMarkup(student.id)}" ${String(student.id) === String(selectedId) ? 'selected' : ''}>${student.name ? escapeDashboardMarkup(student.name) + ' (' + escapeDashboardMarkup(student.email) + ')' : 'ID ' + escapeDashboardMarkup(student.id)}</option>`).join('')}
   `;
 }
 
@@ -351,7 +353,7 @@ async function loadStudentsForCenter(centerId) {
   }
 
   const response = await apiRequest(`/centers/${centerId}/users`);
-  const students = (response.data.users || []).filter((user) => String(user.role || '').toUpperCase() === 'STUDENT' && user.isActive);
+  const students = (response.data.users || []).map((entry) => entry.user).filter((user) => user.role === 'STUDENT' && user.isActive);
   renderStudentOptions(students);
 }
 
@@ -1180,7 +1182,7 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
       priority: defaultPriority,
       actions: [
         { label: 'Usuarios', description: 'Altas y accesos', href: '/users.html', icon: 'users' },
-        { label: 'Centros', description: 'Estructura escolar', href: '/centers.html', icon: 'school' },
+        { label: 'Territorio', description: 'Centros y grupos', href: '/territorio.html', icon: 'territory' },
         { label: 'Texto legal', description: 'Versiones vigentes', href: '/legal.html', icon: 'legal' },
       ],
     },
@@ -1195,8 +1197,7 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
       ],
       priority: defaultPriority,
       actions: [
-        { label: 'Mi centro', description: 'Datos y equipos', href: '/centers.html', icon: 'school' },
-        { label: 'Grupos', description: 'Organización diaria', href: '/groups.html', icon: 'groups' },
+        { label: 'Territorio', description: 'Grupos y alumnado', href: '/territorio.html', icon: 'territory' },
         { label: 'Consentimientos', description: 'Solicitudes familiares', href: '/consents.html', icon: 'consent' },
       ],
     },
@@ -1211,8 +1212,7 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
       ],
       priority: defaultPriority,
       actions: [
-        { label: 'Mis grupos', description: 'Alumnado visible', href: '/groups.html', icon: 'groups' },
-        { label: 'Centro', description: 'Información general', href: '/centers.html', icon: 'school' },
+        { label: 'Territorio', description: 'Mis grupos y sus permisos', href: '/territorio.html', icon: 'territory' },
         { label: 'Consentimientos', description: 'Consulta autorizaciones', href: '/consents.html', icon: 'consent' },
       ],
     },
@@ -1228,7 +1228,7 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
       priority: defaultPriority,
       actions: [
         { label: 'Consentimientos', description: 'Estado y detalle', href: '/consents.html', icon: 'consent' },
-        { label: 'Centro', description: 'Datos del centro', href: '/centers.html', icon: 'school' },
+        { label: 'Territorio', description: 'Mis grupos y sus permisos', href: '/territorio.html', icon: 'territory' },
       ],
     },
     FAMILY: {
@@ -1283,6 +1283,9 @@ async function openUserDetail(userId) {
 
     const user = userResponse.data.user;
     const assignments = assignmentsResponse.data;
+    const transfers = document.getElementById('user-detail-transfers');
+    transfers.hidden = user.role !== 'STUDENT' || !user.isActive || !['ADMIN','SCHOOL'].includes(currentUser?.role);
+    transfers.href = '/territorio.html?alumno=' + encodeURIComponent(user.id);
 
     if (userDetailNameElement) {
       userDetailNameElement.textContent = user.name || '-';
@@ -1396,7 +1399,7 @@ function renderSchoolPanel(assignments) {
     schoolCenterStatus.textContent = 'Activo: -';
     schoolGroupsCount.textContent = '0';
     if (schoolGroupsLink) {
-      schoolGroupsLink.href = '/groups.html';
+      schoolGroupsLink.href = '/territorio.html';
     }
     return;
   }
@@ -1411,7 +1414,7 @@ function renderSchoolPanel(assignments) {
   schoolCenterStatus.textContent = `Activo: ${center.isActive ? 'Sí' : 'No'}`;
   schoolGroupsCount.textContent = String(groupCount);
   if (schoolGroupsLink) {
-    schoolGroupsLink.href = `/groups.html?centerId=${encodeURIComponent(center.id)}`;
+    schoolGroupsLink.href = `/territorio.html?centerId=${encodeURIComponent(center.id)}`;
   }
 
   if (centerAssignments?.role) {

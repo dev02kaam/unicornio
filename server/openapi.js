@@ -16,6 +16,9 @@ const {
   alertTransferBodySchema,
 } = require('./schemas/questionnaires.schemas');
 const { ownProfileBodySchema } = require('./schemas/users.schemas');
+const { locationSchema, transferSchema } = require('./schemas/territory.schemas');
+const { assignmentSchema, releaseSchema } = require('./schemas/classroom-tablets.schemas');
+const { questionSchema, generalQuestionSchema, processSchema, publishSchema, categorySchema, categoryStatusSchema } = require('./schemas/evaluation-design.schemas');
 
 function jsonSchema(schema) {
   const result = z.toJSONSchema(schema, {
@@ -27,10 +30,10 @@ function jsonSchema(schema) {
   return result;
 }
 
-function requestBody(schema) {
+function requestBody(schema, mediaType = 'application/json') {
   return {
     required: true,
-    content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}` } } },
+    content: { [mediaType]: { schema: { $ref: `#/components/schemas/${schema}` } } },
   };
 }
 
@@ -46,7 +49,23 @@ const schemas = {
   AlertResolution: alertResolutionBodySchema,
   AlertTransfer: alertTransferBodySchema,
   OwnProfile: ownProfileBodySchema,
+  CenterLocation: locationSchema,
+  StudentTransfer: transferSchema,
+  TabletAssignment: assignmentSchema,
+  TabletRelease: releaseSchema,
+  QuestionCategory: categorySchema,
+  CategoryStatus: categoryStatusSchema,
+  BankQuestion: questionSchema,
+  BankQuestionEdit: z.union([questionSchema, generalQuestionSchema]),
+  EvaluationProcess: processSchema,
+  ApproveProcess: publishSchema,
 };
+
+function designWrite(summary, schema, status, mediaType) {
+  return { summary, security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody(schema, mediaType),
+    responses: { [status]: { description: 'Versión guardada' }, 409: { description: 'Conflicto de versión' } } };
+}
+const designId = [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }];
 
 const openApiDocument = Object.freeze({
   openapi: '3.1.0',
@@ -60,6 +79,60 @@ const openApiDocument = Object.freeze({
     schemas: Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, jsonSchema(schema)])),
   },
   paths: {
+    '/tabletas/grupos/{id}/sesiones': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Sesiones del profesional en el grupo' } } } },
+    '/tabletas/sesiones/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Propuesta de reparto e historial por ID y número de tableta' } } } },
+    '/tabletas/sesiones/{id}/asignacion': { parameters: designId,
+      put: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('TabletAssignment'),
+        responses: { 200: { description: 'Dispositivo vinculado o número actualizado' }, 409: { description: 'Revisa el código, el número y la asignación actual' } } },
+      delete: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('TabletRelease'),
+        responses: { 200: { description: 'Dispositivo liberado' }, 409: { description: 'El reparto ha cambiado' } } } },
+    '/aula/preparar': { post: { security: [{ cookieSession: [], csrfToken: [] }],
+      responses: { 200: { description: 'Código de conexión temporal o dispositivo ya vinculado' } } } },
+    '/aula/conexion': { get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Estado de la vinculación del navegador' } } } },
+    '/aula/estado': { get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Estado de la evaluación en el dispositivo' }, 403: { description: 'Dispositivo sin participación autorizada' } } } },
+    '/aula/questionnaire-participants/{id}/attempts': { parameters: designId, post: { security: [{ cookieSession: [], csrfToken: [] }],
+      responses: { 201: { description: 'Intento iniciado o recuperado con sus respuestas guardadas' } } } },
+    '/aula/questionnaire-attempts/{id}/answers': { parameters: designId, put: { security: [{ cookieSession: [], csrfToken: [] }],
+      requestBody: requestBody('Answer'), responses: { 200: { description: 'Respuesta guardada' } } } },
+    '/aula/questionnaire-attempts/{id}/submit': { parameters: designId, post: { security: [{ cookieSession: [], csrfToken: [] }],
+      responses: { 200: { description: 'Evaluación entregada' } } } },
+    '/aula/questionnaire-attempts/{id}/help': { parameters: designId, post: { security: [{ cookieSession: [], csrfToken: [] }],
+      responses: { 200: { description: 'Petición de ayuda registrada' } } } },
+    '/aula/audio/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Audio de la evaluación asignada' }, 206: { description: 'Fragmento de audio' } } } },
+    '/territory': { get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Centros y grupos del territorio autorizado' } } } },
+    '/territory/groups/{id}/students': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'IDs y estados de permisos del alumnado del grupo autorizado' } } } },
+    '/territory/students/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Asignación actual e historial de traslados visible' } } } },
+    '/territory/centers/{id}/location': { parameters: designId, put: { security: [{ cookieSession: [], csrfToken: [] }],
+      requestBody: requestBody('CenterLocation'), responses: { 200: { description: 'Ubicación guardada' } } } },
+    '/territory/students/{id}/transfers': { parameters: designId, post: { security: [{ cookieSession: [], csrfToken: [] }],
+      requestBody: requestBody('StudentTransfer'), responses: { 201: { description: 'Traslado registrado' },
+        409: { description: 'La asignación o el historial ha cambiado' } } } },
+    '/evaluation-design/reports/options': { get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Cursos y ámbitos territoriales asignados' } } } },
+    '/evaluation-design/reports/quarterly': { get: { security: [{ cookieSession: [] }], parameters: [
+      { name: 'year', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
+      { name: 'scope', in: 'query', schema: { type: 'string', default: 'all' } },
+    ], responses: { 200: { description: 'Comparación trimestral agregada con protección de grupos pequeños' } } } },
+    '/evaluation-design/reports/alerts/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Consulta trimestral individual auditada' }, 404: { description: 'Alerta no disponible' } } } },
+    '/evaluation-design/workspace': { get: { summary: 'Banco y procesos del espacio profesional', security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Preguntas versionadas, categorías, cursos y procesos disponibles' } } } },
+    '/evaluation-design/categories': { post: designWrite('Crear categoría del banco', 'QuestionCategory', 201) },
+    '/evaluation-design/categories/{id}': { parameters: designId, put: designWrite('Archivar o reactivar categoría', 'CategoryStatus', 200) },
+    '/evaluation-design/questions': { post: designWrite('Crear pregunta con audio opcional', 'BankQuestion', 201, 'application/vnd.unicornio.question+json') },
+    '/evaluation-design/questions/{id}': { parameters: designId,
+      put: designWrite('Guardar una nueva versión de pregunta', 'BankQuestionEdit', 200, 'application/vnd.unicornio.question+json') },
+    '/evaluation-design/processes': { post: designWrite('Crear borrador', 'EvaluationProcess', 201) },
+    '/evaluation-design/processes/{id}': { parameters: designId, put: designWrite('Actualizar borrador', 'EvaluationProcess', 200) },
+    '/evaluation-design/processes/{id}/publish': { parameters: designId, post: designWrite('Aprobar y publicar el proceso', 'ApproveProcess', 200) },
+    '/evaluation-design/audio/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],
+      responses: { 200: { description: 'Audio de la pregunta' }, 206: { description: 'Fragmento del audio solicitado' } } } },
     '/auth/login': { post: { requestBody: requestBody('Login'), responses: { 200: { description: 'Sesion creada' } } } },
     '/auth/register': { post: { requestBody: requestBody('Register'), responses: { 201: { description: 'Solo demo' }, 404: { description: 'Deshabilitado' } } } },
     '/auth/session': { get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Sesion activa' } } } },

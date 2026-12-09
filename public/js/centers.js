@@ -25,7 +25,6 @@ const centerCitySummary = document.getElementById('center-city-summary');
 const centerCityClear = document.getElementById('center-city-clear');
 const centerCount = document.getElementById('center-count');
 const centerRoleNote = document.getElementById('center-role-note');
-const centerHeroCopy = document.getElementById('center-hero-copy');
 const centerForm = document.getElementById('center-form');
 const centerFormTitle = document.getElementById('create-center-title');
 const centerFormSubmit = document.getElementById('center-form-submit');
@@ -43,25 +42,13 @@ const centersBody = document.getElementById('centers-body');
 const centersToolbar = document.getElementById('centers-toolbar');
 const centersFiltersPanel = document.getElementById('centers-filters-panel');
 const centersListPanel = document.getElementById('centers-list-panel');
-const schoolCenterPanel = document.getElementById('school-center-panel');
-const schoolCenterNote = document.getElementById('school-center-note');
-const schoolCenterCity = document.getElementById('school-center-city');
-const schoolCenterName = document.getElementById('school-center-name');
-const schoolCenterLine = document.getElementById('school-center-line');
-const schoolCenterStatus = document.getElementById('school-center-status');
-const schoolCenterCode = document.getElementById('school-center-code');
-const schoolCenterYear = document.getElementById('school-center-year');
-const schoolCenterGroups = document.getElementById('school-center-groups');
-const schoolCenterUsers = document.getElementById('school-center-users');
-const schoolCenterGroupsLink = document.getElementById('school-center-groups-link');
+
 
 let centersCurrentUser = null;
 let centersData = [];
 let visibleCenters = [];
 let centerFilters = [];
 let centerFilterSeed = 0;
-let currentCenterSummary = null;
-let currentCenterRole = '';
 let centerCityCombobox = null;
 let centerAcademicYearPicker = null;
 const formHelpers = window.UnicornioFormHelpers || {};
@@ -153,52 +140,6 @@ function formatCenterLine(center) {
   if (center.type) pieces.push(centerTypeLabels[center.type] || center.type);
   if (center.academicYear?.label) pieces.push(center.academicYear.label);
   return pieces.join(' · ') || 'Centro base';
-}
-
-function renderSchoolCenter(center) {
-  currentCenterSummary = center || null;
-
-  if (!schoolCenterPanel) {
-    return;
-  }
-
-  if (!center) {
-    setPanelVisible(schoolCenterPanel, true, 'grid');
-    schoolCenterNote.textContent = 'No hay un centro vinculado a esta cuenta.';
-    schoolCenterCity.textContent = '-';
-    schoolCenterName.textContent = 'Sin centro';
-    schoolCenterLine.textContent = 'Pide a un administrador que vincule tu cuenta.';
-    schoolCenterStatus.textContent = 'Activo: -';
-    schoolCenterCode.textContent = 'Código: -';
-    schoolCenterYear.textContent = 'Curso: -';
-    schoolCenterGroups.textContent = 'Grupos: 0';
-    schoolCenterUsers.textContent = 'Usuarios: 0';
-    if (schoolCenterGroupsLink) {
-      schoolCenterGroupsLink.href = '/groups.html';
-    }
-    return;
-  }
-
-  setPanelVisible(schoolCenterPanel, true, 'grid');
-  if (currentCenterRole === 'FAMILY') {
-    schoolCenterNote.textContent = 'Solo ves el centro del alumno asociado a tu cuenta.';
-  } else if (currentCenterRole === 'STUDENT') {
-    schoolCenterNote.textContent = 'Solo ves tu centro académico asociado a esta cuenta.';
-  } else {
-    schoolCenterNote.textContent = 'Solo ves el centro enlazado a tu cuenta.';
-  }
-  schoolCenterCity.textContent = center.city || 'Sin ciudad';
-  schoolCenterName.textContent = center.name;
-  schoolCenterLine.textContent = formatCenterLine(center);
-  schoolCenterStatus.textContent = `Activo: ${center.isActive ? 'Sí' : 'No'}`;
-  schoolCenterCode.textContent = `Código: ${center.code || '-'}`;
-  schoolCenterYear.textContent = `Curso: ${center.academicYear?.label || '-'}`;
-  schoolCenterGroups.textContent = `Grupos: ${center.groupsCount || 0}`;
-  schoolCenterUsers.textContent = `Usuarios: ${center.usersCount || 0}`;
-
-  if (schoolCenterGroupsLink) {
-    schoolCenterGroupsLink.href = `/groups.html?centerId=${encodeURIComponent(center.id)}`;
-  }
 }
 
 function getSearchableCenterText(center) {
@@ -377,7 +318,7 @@ function renderCentersTable() {
         if (column.id === 'actions') {
           return `
             <td class="table-cell-actions">
-              <a class="button ghost table-row-action" href="/groups.html?centerId=${escapeDynamicHtml(encodeURIComponent(center.id))}">Ver grupos</a>
+              <a class="button ghost table-row-action" href="/territorio.html?centerId=${escapeDynamicHtml(encodeURIComponent(center.id))}">Ver grupos</a>
               <button class="button ghost table-row-action" type="button" data-edit-center="${escapeDynamicHtml(center.id)}">Editar</button>
               <button class="button ghost table-row-action" type="button" data-delete-center="${escapeDynamicHtml(center.id)}">Eliminar</button>
             </td>
@@ -397,11 +338,6 @@ function renderCenters(centers) {
   visibleCenters = centers;
   centerCount.textContent = `${centers.length} ${centers.length === 1 ? 'centro' : 'centros'}`;
 
-  if (getUserRole() !== 'ADMIN') {
-    renderSchoolCenter(centers[0] || null);
-    return;
-  }
-
   applyCenterFilters();
 }
 
@@ -413,40 +349,11 @@ async function loadCenters() {
 async function loadProfile() {
   const response = await apiRequest('/auth/me');
   centersCurrentUser = response.data.user;
-  currentCenterRole = getUserRole();
-  const role = currentCenterRole;
-
-  if (role === 'ADMIN') {
-    centerRoleNote.textContent = 'Puedes crear, editar y revisar todos los centros.';
-    centerHeroCopy.textContent = 'Consulta los centros disponibles, crea el centro y su cuenta vinculada en un único paso y entra a sus grupos con un clic.';
-    setPanelVisible(centersFiltersPanel, true, 'block');
-    setPanelVisible(centersListPanel, true, 'grid');
-    setPanelVisible(schoolCenterPanel, false);
-    if (centersToolbar) {
-      centersToolbar.hidden = false;
-    }
-    if (centerForm) {
-      centerForm.closest('.modal')?.setAttribute('aria-hidden', 'true');
-    }
-    return;
-  }
-
-  if (role === 'TEACHER') {
-    centerRoleNote.textContent = 'Ves el centro al que perteneces y los accesos de tu grupo.';
-    centerHeroCopy.textContent = 'El profesor consulta su centro, sus grupos y la actividad asociada.';
-  } else if (role === 'FAMILY') {
-    centerRoleNote.textContent = 'Ves el centro del alumno asociado a tu cuenta.';
-    centerHeroCopy.textContent = 'La familia consulta un resumen del centro del alumno, con sus datos básicos y accesos disponibles.';
-  } else if (role === 'STUDENT') {
-    centerRoleNote.textContent = 'Ves tu centro académico asociado a tu cuenta.';
-    centerHeroCopy.textContent = 'El alumno consulta un resumen de su centro, con los datos básicos y los accesos que necesita.';
-  } else {
-    centerRoleNote.textContent = 'Solo verás el centro asignado a tu cuenta.';
-    centerHeroCopy.textContent = 'Tu cuenta de centro solo muestra sus propios datos y accesos vinculados.';
-  }
-  setPanelVisible(centersListPanel, false);
-  setPanelVisible(centersFiltersPanel, false);
-  setPanelVisible(schoolCenterPanel, true, 'grid');
+  centerRoleNote.textContent = 'Puedes crear, editar y revisar todos los centros.';
+  setPanelVisible(centersFiltersPanel, true, 'block');
+  setPanelVisible(centersListPanel, true, 'grid');
+  if (centersToolbar) centersToolbar.hidden = false;
+  centerForm?.closest('.modal')?.setAttribute('aria-hidden', 'true');
 }
 
 async function loadAccountSheet() {
@@ -560,6 +467,11 @@ async function doLogout() {
 async function init() {
   try {
     await sessionReady;
+    if (!getTokenRole()) { location.replace('/login.html'); return; }
+    if (getTokenRole() !== 'ADMIN' || new URLSearchParams(location.search).get('gestion') !== '1') {
+      location.replace('/territorio.html');
+      return;
+    }
     initializeFormHelpers();
     await loadProfile();
     await loadAccountSheet();

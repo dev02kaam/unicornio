@@ -12,7 +12,7 @@ const queries = {
   academicYears: `select public_id as id, name as label, starts_on::text as "startDate",
     ends_on::text as "endDate", status = 'ACTIVE' as "isCurrent",
     status <> 'CLOSED' as "isActive" from unicornio_academic_years`,
-  centers: `select c.public_id as id, c.name, c.code, c.type, c.city,
+  centers: `select c.public_id as id, c.name, c.code, c.type, c.city, c.country, c.region, c.province,
     y.public_id as "academicYearId", c.support_contact as "questionnaireSupportContact",
     c.status = 'ACTIVE' as "isActive", c.created_at as "createdAt", c.updated_at as "updatedAt"
     from unicornio_centers c left join unicornio_academic_years y on y.id = c.academic_year_id`,
@@ -124,4 +124,29 @@ async function recordConsentView(consent, user, reason = null) {
   );
 }
 
-module.exports = { loadDashboardReadCollections, recordConsentView };
+async function loadOrganizationCollections(executor) {
+  const collections = {};
+  for (const name of ['centers', 'groups', 'academicYears', 'userCenterAssignments', 'userGroupAssignments']) {
+    collections[name] = (await executor.query(queries[name])).rows;
+  }
+  collections.users = (await executor.query(`select public_id as id,role,true as "isActive"
+    from unicornio_users where role='STUDENT' and status='ACTIVE'`)).rows;
+  return collections;
+}
+
+async function loadRosterConsents(client, actor, group, studentIds) {
+  if (actor.role === 'ADMIN') await client.query("select set_config('app.territory_group', $1, true)", [group.id]);
+  const { rows } = await client.query(`select r."studentId",r."campaignId",r."legalTextVersionId",r.status,
+      r."updatedAt",r."expiresAt",v.is_active as "activeVersion"
+    from (${queries.consents} union all ${queries.legacyConsents}) r
+    join unicornio_legal_text_versions v on v.id=r."legalTextVersionId"
+    where r."centerId"=$1 and r."studentId"=any($2::uuid[])
+      and exists (select 1 from (${queries.familyLinks}) f join unicornio_users u on u.public_id=f."familyUserId"
+        where u.status='ACTIVE' and f."familyUserId"=r."familyUserId" and f."studentId"=r."studentId")
+      and (r."campaignId" is null or exists (select 1 from unicornio_questionnaire_campaigns c
+        join unicornio_groups g on c.group_id in (g.legacy_id,g.public_id::text)
+        where c.id=r."campaignId" and g.public_id=$3))`, [group.centerId, studentIds, group.id]);
+  return { records: rows, activeVersions: new Set(rows.filter((r) => r.activeVersion).map((r) => r.legalTextVersionId)) };
+}
+
+module.exports = { loadDashboardReadCollections, loadOrganizationCollections, loadRosterConsents, recordConsentView };

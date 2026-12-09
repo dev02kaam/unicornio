@@ -8,13 +8,14 @@ function normalizeAnswers(definition, answers) {
     definition.scoringRules?.reverseQuestionNumbers || [],
   );
 
-  return definition.questions.map((question) => {
+  const included = definition.questions.filter((q) => q.required !== false || values.has(q.number));
+  return included.map((question) => {
     const value = values.get(question.number);
-    const option = definition.responseScale.find((item) => item.value === value);
+    const option = (question.options || definition.responseScale).find((item) => item.value === value);
     if (!option) {
       throw new Error(`Falta una respuesta válida para la pregunta ${question.number}.`);
     }
-    const rawPoints = Number(option.points);
+    const rawPoints = option.points === null ? null : Number(option.points);
     return {
       questionNumber: question.number,
       value: option.value,
@@ -29,7 +30,8 @@ function getBand(scoringRules, totalScore) {
   return scoringRules.bands.find((band) => totalScore >= band.min && totalScore <= band.max) || null;
 }
 
-function matchesSentinelRule(rule, points) {
+function matchesSentinelRule(rule, points, value) {
+  if (rule.value) return value === rule.value;
   if (Number.isFinite(rule.minimumPoints) && points < rule.minimumPoints) {
     return false;
   }
@@ -51,7 +53,8 @@ function calculateSubscales(scoringRules, answers) {
 
 function evaluateQuestionnaire(definition, answers) {
   const normalizedAnswers = normalizeAnswers(definition, answers);
-  const totalScore = normalizedAnswers.reduce((sum, answer) => sum + answer.points, 0);
+  const scored = normalizedAnswers.filter((answer) => answer.points !== null);
+  const totalScore = scored.length ? scored.reduce((sum, answer) => sum + answer.points, 0) : null;
   const subscales = calculateSubscales(definition.scoringRules, normalizedAnswers);
   const riskSubscales = subscales.filter(
     (subscale) => subscale.key !== 'PROTECTIVE_VULNERABILITY',
@@ -59,8 +62,8 @@ function evaluateQuestionnaire(definition, answers) {
   const bandScore = definition.scoringRules.bandScoreSource === 'MAX_RISK_SUBSCALE'
     ? Math.max(0, ...riskSubscales.map((subscale) => subscale.score))
     : totalScore;
-  const band = getBand(definition.scoringRules, bandScore);
-  if (!band) {
+  const band = bandScore === null ? null : getBand(definition.scoringRules, bandScore);
+  if (!band && !definition.scoringRules.descriptiveOnly) {
     throw new Error('La puntuación no corresponde a ninguna banda configurada.');
   }
 
@@ -82,7 +85,7 @@ function evaluateQuestionnaire(definition, answers) {
   definition.scoringRules.sentinelRules.forEach((rule) => {
     rule.questionNumbers.forEach((questionNumber) => {
       const answer = normalizedAnswers.find((item) => item.questionNumber === questionNumber);
-      if (answer && matchesSentinelRule(rule, answer.rawPoints)) {
+      if (answer && matchesSentinelRule(rule, answer.rawPoints, answer.value)) {
         triggeredRules.push({
           type: 'SENTINEL_ITEM',
           severity: rule.severity,
@@ -120,7 +123,7 @@ function evaluateQuestionnaireSubmission(definition, answers) {
   );
   const answeredCount = answeredQuestionNumbers.size;
   const totalQuestions = definition.questions.length;
-  const isComplete = answeredCount === totalQuestions;
+  const isComplete = answeredCount > 0 && definition.questions.every((q) => q.required === false || answeredQuestionNumbers.has(q.number));
   const completion = {
     status: isComplete ? 'COMPLETE' : 'PARTIAL',
     answeredCount,

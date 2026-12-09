@@ -46,10 +46,13 @@ function hasActiveCenterAssignment(userId, centerId) {
   ));
 }
 
-function sharesActiveGroup(userId, studentId) {
+function sharesActiveGroup(userId, studentId, centerId = null) {
   const assignments = database.getCollection('userGroupAssignments') || [];
+  const centerGroups = centerId && new Set(database.getCollection('groups')
+    .filter((g) => g.centerId === centerId).map((g) => g.id));
   const userGroupIds = new Set(assignments
-    .filter((assignment) => assignment.isActive && assignment.userId === String(userId))
+    .filter((assignment) => assignment.isActive && assignment.userId === String(userId)
+      && (!centerGroups || centerGroups.has(assignment.groupId)))
     .map((assignment) => assignment.groupId));
 
   return assignments.some((assignment) => (
@@ -81,7 +84,7 @@ function canViewConsent(user, consent) {
   }
 
   if (['TEACHER', 'PROFESSIONAL'].includes(String(user.role || '').toUpperCase())) {
-    return sharesActiveGroup(user.id, consent.studentId);
+    return sharesActiveGroup(user.id, consent.studentId, consent.centerId);
   }
 
   return false;

@@ -278,6 +278,11 @@ async function updateUser(id, updates, options = {}) {
   const canUpdateRole = Boolean(options.canUpdateRole);
   const roleChanged = patch.role !== undefined && canUpdateRole;
   const nextRole = roleChanged ? normalizeRole(patch.role) : user.role;
+  if (user.role === 'STUDENT' && nextRole === 'STUDENT' && user.schoolId
+    && ((patch.schoolId !== undefined && patch.schoolId !== user.schoolId)
+      || (patch.groupId !== undefined && patch.groupId !== user.groupId))) {
+    throw new AppError('Utiliza la ficha de traslados para cambiar el centro o el grupo de este alumno.', 409);
+  }
   const nextBirthDate = nextRole === 'STUDENT'
     ? (patch.birthDate !== undefined ? normalizeBirthDate(patch.birthDate) : normalizeBirthDate(user.birthDate))
     : null;

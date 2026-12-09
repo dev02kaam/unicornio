@@ -307,7 +307,7 @@ function renderParticipants(participants) {
           <span class="participant-avatar" aria-hidden="true">${escapeMarkup(initials(participant.student.name))}</span>
           <span>
             <strong>${escapeMarkup(participant.student.name)}</strong>
-            <small>${escapeMarkup(participant.questionnaire?.title || 'Cuestionario')}${participant.questionnaire?.ageRange ? ` · ${escapeMarkup(participant.questionnaire.ageRange)} años` : ''}</small>
+            <small>${escapeMarkup(participant.questionnaire?.title || 'Proceso de evaluación')}${participant.questionnaire?.ageRange ? ` · ${escapeMarkup(participant.questionnaire.ageRange)} años` : ''}</small>
             <small>${escapeMarkup(consent)}</small>
           </span>
         </div>
@@ -381,6 +381,7 @@ function renderAlerts() {
         ${canAct ? `
           <div class="alert-item__actions">
             ${['OPEN', 'TRANSFERRED'].includes(alert.status) ? `<button class="text-action" type="button" data-alert-ack="${escapeMarkup(alert.id)}">Confirmar recepción</button>` : ''}
+            ${alert.canViewQuarterly ? `<a class="text-action" href="/seguimiento-trimestral.html?alert=${encodeURIComponent(alert.id)}">Seguimiento individual</a>` : ''}
             <button class="text-action" type="button" data-alert-action="resolve" data-alert-id="${escapeMarkup(alert.id)}">Resolver</button>
             <button class="text-action" type="button" data-alert-action="transfer" data-alert-id="${escapeMarkup(alert.id)}">Transferir</button>
           </div>
@@ -527,6 +528,13 @@ function updateCampaignGroupSummary() {
   campaignSummaryGroup.textContent = selected
     ? `${assignmentCenter(selected)?.name || 'Centro'} · ${selected.group?.name || 'Grupo'}`
     : 'Selecciona un grupo';
+  const yearId = selected?.group?.academicYearId;
+  for (const definition of state.definitions) {
+    if (definition.academicYearId && selected?.group && definition.academicYearId !== yearId) {
+      state.selectedDefinitionIds.delete(definition.id);
+    }
+  }
+  renderQuestionnaireCatalog();
 }
 
 function definitionMatchesAgeFilter(definition, filter) {
@@ -536,8 +544,12 @@ function definitionMatchesAgeFilter(definition, filter) {
 }
 
 function definitionsForFamily(familyKey, filter = 'all') {
+  const group = state.groups.find((assignment) => (
+    String(assignment.group?.id || assignment.groupId) === String(campaignGroupSelect.value)
+  ))?.group;
   return state.definitions.filter((definition) => (
     definition.familyKey === familyKey
+    && (!definition.academicYearId || !group || definition.academicYearId === group.academicYearId)
     && definitionMatchesAgeFilter(definition, filter)
   ));
 }
@@ -589,7 +601,7 @@ function renderQuestionnaireCatalog() {
     `;
   }).join('');
   if (families.length === 0) {
-    questionnaireCatalog.innerHTML = '<p class="empty-copy">No hay cuestionarios para ese intervalo de edad.</p>';
+    questionnaireCatalog.innerHTML = '<p class="empty-copy">No hay procesos de evaluación para ese intervalo de edad.</p>';
   }
   updateCatalogSummary();
 }
@@ -603,7 +615,6 @@ function openCampaignDialog() {
     <option value="${escapeMarkup(center.id)}">${escapeMarkup(center.name)}</option>
   `).join('');
   renderGroupOptions();
-  renderQuestionnaireCatalog();
   if (state.groups.length === 0) {
     campaignFormStatus.textContent = 'Necesitas estar asignado a un grupo antes de crear una campaña.';
   }
@@ -704,7 +715,7 @@ async function showResult(studentId) {
           const isHelpRequested = completion.status === 'HELP_REQUESTED'
             || questionnaireResult.attemptStatus === 'HELP_REQUESTED';
           const isPartial = completion.status === 'PARTIAL';
-          const isUnscored = isHelpRequested || isPartial;
+          const isUnscored = isHelpRequested || isPartial || questionnaireResult.totalScore == null;
           const answers = questionnaireResult.answers || [];
           const answeredCount = Number(completion.answeredCount ?? answers.length);
           const totalQuestions = Number(completion.totalQuestions ?? answers.length);
@@ -742,7 +753,7 @@ async function showResult(studentId) {
                     <div class="result-answer">
                       <strong>${Number(answer.questionNumber)}</strong>
                       <span>${escapeMarkup(answer.question)}</span>
-                      <span>${escapeMarkup(answer.label)} (${Number(answer.points)})</span>
+                      <span>${escapeMarkup(answer.label)}${answer.points == null ? '' : ` (${Number(answer.points)})`}</span>
                     </div>
                   `).join('') : '<p class="result-answer-empty">No hay respuestas guardadas para revisar.</p>'}
               </div>

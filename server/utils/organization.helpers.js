@@ -166,6 +166,7 @@ function hasGroupAccess(user, groupId) {
   if (getUserGroupAssignments(user.id).some((assignment) => assignment.groupId === String(groupId))) {
     return true;
   }
+  if (role === 'PROFESSIONAL' || role === 'TEACHER') return false;
 
   const group = findGroupById(groupId);
   if (!group) {

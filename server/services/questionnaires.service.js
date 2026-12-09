@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { database } = require('../config/database');
 const { env } = require('../config/env');
 const { AppError } = require('../utils/errors');
+const { initializeQuestionBank } = require('./evaluation-design.service');
 const {
   findGroupById,
   getGroupUsers,
@@ -56,7 +57,11 @@ const CAMPAIGN_SELECTION_COLUMNS = `
     from unicornio_questionnaire_campaign_families cf
     join unicornio_questionnaire_versions v on v.family_key = cf.family_key
     where cf.campaign_id = c.id and v.status = 'EXPERIMENTAL'
-  ), array[]::text[]) as questionnaire_version_ids
+  ), array[]::text[]) as questionnaire_version_ids,
+  (select jsonb_agg(jsonb_build_object('id', v.id, 'familyKey', v.family_key,
+       'title', v.title, 'shortTitle', v.short_title, 'ageMin', v.age_min, 'ageMax', v.age_max))
+   from unicornio_questionnaire_campaign_versions cv join unicornio_questionnaire_versions v
+     on v.id=cv.questionnaire_version_id where cv.campaign_id=c.id and v.status='PUBLISHED') as published_definitions
 `;
 
 function newId(prefix) {
@@ -104,7 +109,7 @@ function alertAad(attemptId, type, campaignId, studentId, field = 'encrypted_con
 function ensureQuestionnairePilotAvailable() {
   if (!env.questionnairePilotEnabled) {
     throw new AppError(
-      'El piloto de cuestionarios está desactivado. Activa QUESTIONNAIRE_PILOT_ENABLED solo en un entorno supervisado.',
+      'El piloto de procesos de evaluación está desactivado. Activa QUESTIONNAIRE_PILOT_ENABLED solo en un entorno supervisado.',
       503,
       null,
       'QUESTIONNAIRE_PILOT_DISABLED',
@@ -113,7 +118,7 @@ function ensureQuestionnairePilotAvailable() {
 
   if (!database.isPostgres()) {
     throw new AppError(
-      'El piloto de cuestionarios requiere PostgreSQL.',
+      'El piloto de procesos de evaluación requiere PostgreSQL.',
       503,
       null,
       'QUESTIONNAIRE_POSTGRES_REQUIRED',
@@ -186,7 +191,7 @@ function mapDefinitionRow(row, { includeScoring = true } = {}) {
     id: row.id,
     familyKey: row.family_key,
     version: row.version,
-    title: row.title,
+    title: row.title.replace(/^Cuestionario de /u, 'Proceso de evaluación de '),
     shortTitle: row.short_title,
     ageMin: row.age_min,
     ageMax: row.age_max,
@@ -197,6 +202,9 @@ function mapDefinitionRow(row, { includeScoring = true } = {}) {
     sourceHash: row.source_hash,
     status: row.status,
     publishedAt: row.published_at,
+    academicYearId: row.year_key || null,
+    academicYear: row.year_label || null,
+    term: row.term || null,
   };
 
   const family = getQuestionnaireFamily(row.family_key);
@@ -206,6 +214,13 @@ function mapDefinitionRow(row, { includeScoring = true } = {}) {
     definition.scoringRules = row.scoring_rules;
   }
   return definition;
+}
+
+function publicDefinition(definition) {
+  const visibleOptions = (options) => options.map(({ value, label }) => ({ value, label }));
+  const { scoringRules: _rules, ...visible } = definition;
+  return { ...visible, responseScale: visibleOptions(definition.responseScale),
+    questions: definition.questions.map((q) => q.options ? { ...q, options: visibleOptions(q.options) } : q) };
 }
 
 function mapCampaignRow(row) {
@@ -223,6 +238,7 @@ function mapCampaignRow(row) {
     familyKey: row.family_key,
     familyKeys,
     questionnaireVersionIds,
+    publishedDefinitions: row.published_definitions || [],
     centerId: row.center_id,
     groupId: row.group_id,
     createdByUserId: row.created_by_user_id,
@@ -241,21 +257,23 @@ function mapCampaignRow(row) {
 function publicCampaign(campaign) {
   const group = findGroupById(campaign.groupId);
   const selectedVersionIds = new Set(campaign.questionnaireVersionIds || []);
+  const { publishedDefinitions = [], ...fields } = campaign;
+  const definitions = [...questionnaireVersions, ...publishedDefinitions];
   return {
-    ...campaign,
+    ...fields,
     questionnaires: campaign.familyKeys
-      .map((familyKey) => getQuestionnaireFamily(familyKey))
+      .map((familyKey) => getQuestionnaireFamily(familyKey) || processFamily(publishedDefinitions.find((d) => d.familyKey === familyKey)))
       .filter(Boolean)
       .map((family) => ({
         ...family,
-        versions: questionnaireVersions
+        versions: definitions
           .filter((definition) => (
             definition.familyKey === family.key
             && selectedVersionIds.has(definition.id)
           ))
           .map((definition) => ({
             id: definition.id,
-            title: definition.title,
+            title: definition.title.replace(/^Cuestionario de /u, 'Proceso de evaluación de '),
             shortTitle: definition.shortTitle,
             ageMin: definition.ageMin,
             ageMax: definition.ageMax,
@@ -284,20 +302,7 @@ async function initializeQuestionnaireModule() {
       ) values (
         $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11::jsonb, $12, $13, $14, now()
       )
-      on conflict (id) do update set
-        family_key = excluded.family_key,
-        version = excluded.version,
-        title = excluded.title,
-        short_title = excluded.short_title,
-        age_min = excluded.age_min,
-        age_max = excluded.age_max,
-        instructions = excluded.instructions,
-        response_scale = excluded.response_scale,
-        questions = excluded.questions,
-        scoring_rules = excluded.scoring_rules,
-        source_document = excluded.source_document,
-        source_hash = excluded.source_hash,
-        status = excluded.status`,
+      on conflict (id) do nothing`,
       [
         definition.id,
         definition.familyKey,
@@ -316,19 +321,28 @@ async function initializeQuestionnaireModule() {
       ],
     );
   }
+  await initializeQuestionBank();
+}
+
+function processFamily(definition) {
+  if (!definition) return null;
+  return { key: definition.familyKey, label: definition.title, shortLabel: definition.shortTitle,
+    description: definition.term ? `${definition.academicYear} · Trimestre ${definition.term}` : '' };
 }
 
 async function listQuestionnaireDefinitions(currentUser) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, ['PROFESSIONAL', 'ADMIN', 'SCHOOL']);
   const result = await database.query(
-    `select * from unicornio_questionnaire_versions
-     where status = 'EXPERIMENTAL'
-     order by family_key, age_min`,
+    `select v.*, coalesce(y.legacy_id,y.public_id::text) as year_key, y.name as year_label, p.term
+     from unicornio_questionnaire_versions v left join unicornio_evaluation_processes p on p.published_id=v.id
+     left join unicornio_academic_years y on y.id=p.academic_year_id
+     where v.status in ('EXPERIMENTAL','PUBLISHED') order by v.family_key, v.age_min`,
   );
+  const definitions = result.rows.map((row) => publicDefinition(mapDefinitionRow(row, { includeScoring: false })));
   return {
-    families: questionnaireFamilies.map((family) => ({ ...family })),
-    definitions: result.rows.map((row) => mapDefinitionRow(row, { includeScoring: false })),
+    families: [...questionnaireFamilies, ...definitions.filter((d) => d.status === 'PUBLISHED').map(processFamily)],
+    definitions,
   };
 }
 
@@ -339,7 +353,7 @@ async function getDefinitionById(definitionId, executor = database) {
   );
   const definition = mapDefinitionRow(result.rows[0]);
   if (!definition) {
-    throw new AppError('Versión de cuestionario no encontrada.', 404, null, 'NOT_FOUND');
+    throw new AppError('Versión de proceso de evaluación no encontrada.', 404, null, 'NOT_FOUND');
   }
   return definition;
 }
@@ -409,9 +423,12 @@ async function createCampaign(data, currentUser) {
     (Array.isArray(data.questionnaireVersionIds) ? data.questionnaireVersionIds : [])
       .map((definitionId) => String(definitionId).trim()),
   )];
-  const definitionById = new Map(
-    questionnaireVersions.map((definition) => [definition.id, definition]),
-  );
+  const versions = await database.query(`select v.id, v.family_key as "familyKey",
+    coalesce(y.legacy_id, y.public_id::text) as "academicYearId"
+    from unicornio_questionnaire_versions v left join unicornio_evaluation_processes p on p.published_id=v.id
+    left join unicornio_academic_years y on y.id=p.academic_year_id
+    where v.status in ('EXPERIMENTAL','PUBLISHED') and v.id=any($1::text[])`, [requestedQuestionnaireVersionIds]);
+  const definitionById = new Map(versions.rows.map((definition) => [definition.id, definition]));
   const requestedDefinitions = requestedQuestionnaireVersionIds
     .map((definitionId) => definitionById.get(definitionId));
   if (
@@ -423,6 +440,9 @@ async function createCampaign(data, currentUser) {
   const requestedFamilyKeys = [...new Set(
     requestedDefinitions.map((definition) => definition.familyKey),
   )];
+  if (requestedDefinitions.some((d) => d.academicYearId && d.academicYearId !== group.academicYearId)) {
+    throw new AppError('El proceso publicado pertenece a otro curso académico.', 400);
+  }
 
   const title = String(data.title || 'Evaluación de bienestar').trim();
   const plannedFor = data.plannedFor ? new Date(data.plannedFor) : new Date();
@@ -526,10 +546,10 @@ async function listCampaigns(currentUser) {
   return result.rows.map((row) => publicCampaign(mapCampaignRow(row)));
 }
 
-function selectDefinitionForStudent(student, familyKey, atDate, questionnaireVersionIds = []) {
+function selectDefinitionForStudent(student, familyKey, atDate, questionnaireVersionIds = [], publishedDefinitions = []) {
   const age = calculateAge(student.birthDate, atDate);
   const allowedVersionIds = new Set(questionnaireVersionIds);
-  const definition = questionnaireVersions.find(
+  const definition = [...questionnaireVersions, ...publishedDefinitions].find(
     (item) => item.familyKey === familyKey
       && (allowedVersionIds.size === 0 || allowedVersionIds.has(item.id))
       && age !== null
@@ -568,6 +588,7 @@ async function requestCampaignConsents(campaignId, currentUser) {
         familyKey,
         campaign.plannedFor || new Date(),
         campaign.questionnaireVersionIds,
+        campaign.publishedDefinitions,
       ),
     }));
     const family = findFamilyForStudent(student.id);
@@ -727,6 +748,7 @@ async function refreshParticipantEligibilityAtSession(campaign, atDate) {
         participant.family_key,
         atDate,
         campaign.questionnaireVersionIds,
+        campaign.publishedDefinitions,
       );
       if (!definition) {
         await client.query(
@@ -803,6 +825,7 @@ async function openCampaign(campaignId, currentUser) {
     ...mapCampaignRow(result.rows[0]),
     familyKeys: campaign.familyKeys,
     questionnaireVersionIds: campaign.questionnaireVersionIds,
+    publishedDefinitions: campaign.publishedDefinitions,
   });
 }
 
@@ -838,6 +861,7 @@ async function closeCampaign(campaignId, currentUser) {
     ...mapCampaignRow(result),
     familyKeys: campaign.familyKeys,
     questionnaireVersionIds: campaign.questionnaireVersionIds,
+    publishedDefinitions: campaign.publishedDefinitions,
   });
 }
 
@@ -878,6 +902,7 @@ async function cancelCampaign(campaignId, currentUser) {
     ...mapCampaignRow(result),
     familyKeys: campaign.familyKeys,
     questionnaireVersionIds: campaign.questionnaireVersionIds,
+    publishedDefinitions: campaign.publishedDefinitions,
   });
 }
 
@@ -908,7 +933,7 @@ async function getCampaignMonitor(campaignId, currentUser) {
       questionnaireVersionId: row.questionnaire_version_id,
       questionnaire: {
         familyKey: row.family_key,
-        title: row.short_title || getQuestionnaireFamily(row.family_key)?.shortLabel || 'Cuestionario',
+        title: row.short_title || getQuestionnaireFamily(row.family_key)?.shortLabel || 'Proceso de evaluación',
         ageRange: row.age_min ? `${row.age_min}-${row.age_max}` : null,
       },
       status: row.status,
@@ -938,9 +963,9 @@ async function listStudentAssignments(currentUser) {
      from unicornio_questionnaire_participants p
      join unicornio_questionnaire_campaigns c on c.id = p.campaign_id
      left join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
-     where p.student_id = $1
+     where p.student_id = $1 and (c.group_id=any($2::text[]) or p.status='SUBMITTED')
      order by c.created_at desc`,
-    [currentUser.id],
+    [currentUser.id, getUserGroupAssignments(currentUser.id).map((a) => a.groupId)],
   );
 
   return result.rows.map((row) => ({
@@ -961,7 +986,7 @@ async function getAttemptForStudent(attemptId, currentUser, executor = database)
   const result = await executor.query(
     `select a.*, p.student_id, p.campaign_id, p.questionnaire_version_id,
             p.family_user_id, p.status as participant_status,
-            c.created_by_user_id, c.status as campaign_status, c.live_expires_at
+            c.created_by_user_id, c.group_id, c.status as campaign_status, c.live_expires_at
      from unicornio_questionnaire_attempts a
      join unicornio_questionnaire_participants p on p.id = a.participant_id
      join unicornio_questionnaire_campaigns c on c.id = p.campaign_id
@@ -975,6 +1000,9 @@ async function getAttemptForStudent(attemptId, currentUser, executor = database)
   if (String(attempt.student_id) !== String(currentUser.id)) {
     throw new AppError('No autorizado para este intento.', 403, null, 'FORBIDDEN');
   }
+  if (!getUserGroupAssignments(currentUser.id).some((a) => a.groupId === attempt.group_id)) {
+    throw new AppError('Este intento pertenece a un grupo anterior.', 403);
+  }
   return attempt;
 }
 
@@ -984,14 +1012,15 @@ async function startAttempt(participantId, currentUser) {
 
   const result = await database.transaction(async (client) => {
     const participantResult = await client.query(
-      `select p.*, c.status as campaign_status, c.live_expires_at
+      `select p.*, c.group_id, c.status as campaign_status, c.live_expires_at
        from unicornio_questionnaire_participants p
        join unicornio_questionnaire_campaigns c on c.id = p.campaign_id
        where p.id = $1 for update`,
       [participantId],
     );
     const participant = participantResult.rows[0];
-    if (!participant || participant.student_id !== currentUser.id) {
+    if (!participant || participant.student_id !== currentUser.id
+      || !getUserGroupAssignments(currentUser.id).some((a) => a.groupId === participant.group_id)) {
       throw new AppError('Asignación no encontrada.', 404, null, 'NOT_FOUND');
     }
     if (participant.campaign_status !== 'LIVE') {
@@ -1001,7 +1030,7 @@ async function startAttempt(participantId, currentUser) {
       throw new AppError('La sesión ha finalizado.', 409, null, 'CAMPAIGN_EXPIRED');
     }
     if (!['AVAILABLE', 'IN_PROGRESS'].includes(participant.status)) {
-      throw new AppError('Este cuestionario no está disponible.', 409, null, 'PARTICIPANT_NOT_AVAILABLE');
+      throw new AppError('Este proceso de evaluación no está disponible.', 409, null, 'PARTICIPANT_NOT_AVAILABLE');
     }
 
     const existing = await client.query(
@@ -1041,10 +1070,7 @@ async function startAttempt(participantId, currentUser) {
         status: attempt.status,
         startedAt: attempt.started_at,
       },
-      definition: {
-        ...definition,
-        scoringRules: undefined,
-      },
+      definition: publicDefinition(definition),
       answers: savedAnswers.rows.map((row) => ({
         questionNumber: row.question_number,
         value: decryptQuestionnairePayload(
@@ -1121,7 +1147,7 @@ async function upsertAlert({
         alert.id,
         type === 'MANUAL_HELP' ? 'Un alumno ha pedido ayuda' : 'Revisión prioritaria',
         type === 'MANUAL_HELP'
-          ? 'Un alumno ha detenido el cuestionario y solicita acompañamiento ahora.'
+          ? 'Un alumno ha detenido el proceso de evaluación y solicita acompañamiento ahora.'
           : 'Una respuesta o puntuación requiere revisión profesional.',
         `/questionnaires.html?campaignId=${encodeURIComponent(campaignId)}&alertId=${encodeURIComponent(alert.id)}`,
         now,
@@ -1175,7 +1201,7 @@ async function saveAnswer(attemptId, data, currentUser) {
   const definition = await getDefinitionById(attempt.questionnaire_version_id);
   const questionNumber = Number(data.questionNumber);
   const question = definition.questions.find((item) => item.number === questionNumber);
-  const option = definition.responseScale.find(
+  const option = (question?.options || definition.responseScale).find(
     (item) => item.value === String(data.value || '').toUpperCase(),
   );
   if (!question || !option) {
@@ -1186,7 +1212,7 @@ async function saveAnswer(attemptId, data, currentUser) {
   const sentinelSeverities = definition.scoringRules.sentinelRules
     .filter((rule) => (
       rule.questionNumbers.includes(questionNumber)
-      && matchesSentinelRule(rule, Number(option.points))
+      && matchesSentinelRule(rule, Number(option.points), option.value)
     ))
     .map((rule) => rule.severity);
   const severity = sentinelSeverities.includes('RED')
@@ -1387,7 +1413,7 @@ async function requestHelp(attemptId, currentUser) {
     };
   }
   if (attempt.status !== 'IN_PROGRESS') {
-    throw new AppError('Este intento ya no admite una solicitud desde el cuestionario.', 409, null, 'ATTEMPT_LOCKED');
+    throw new AppError('Este intento ya no admite una solicitud desde el proceso de evaluación.', 409, null, 'ATTEMPT_LOCKED');
   }
 
   const now = nowIso();
@@ -1444,6 +1470,7 @@ async function listCampaignAlerts(campaignId, currentUser) {
       status: row.status,
       student: student ? { id: student.id, name: student.name } : { id: row.student_id, name: 'Alumno no disponible' },
       acknowledgedAt: row.acknowledged_at,
+      canViewQuarterly: row.status !== 'RESOLVED' && (row.owner_professional_legacy_id || campaign.createdByUserId) === currentUser.id,
       resolvedAt: row.resolved_at,
       createdAt: row.created_at,
     };
@@ -1712,7 +1739,7 @@ async function getStudentResult(campaignId, studentId, currentUser) {
           answerAad(row.attempt_id, answerRow.question_number, campaign.id, studentId),
         );
         const question = row.questions.find((item) => item.number === answerRow.question_number);
-        const option = row.response_scale.find((item) => item.value === value.value);
+        const option = (question?.options || row.response_scale).find((item) => item.value === value.value);
         return {
           questionNumber: answerRow.question_number,
           question: question?.text || '',
@@ -1807,6 +1834,8 @@ async function writeAudit(actorUserId, action, entityType, entityId, metadata = 
 }
 
 module.exports = {
+  answerAad,
+  resultAad,
   COMPLETION_MESSAGES,
   calculateAge,
   calculateDefinitionHash,

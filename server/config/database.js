@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { createDemoUsers } = require('../data/demoUsers');
 const { createDemoAcademicYears } = require('../data/demoAcademicYears');
 const { createDemoCenters } = require('../data/demoCenters');
+const { refreshDatedPlacements } = require('../utils/territory');
 const { createDemoGroups } = require('../data/demoGroups');
 const { createDemoLegalTextVersions } = require('../data/demoLegalTextVersions');
 const { createDemoConsents, createDemoConsentAuditLogs } = require('../data/demoConsents');
@@ -73,6 +74,7 @@ let writeQueue = Promise.resolve();
 let persistenceError = null;
 let persistenceMode = 'none';
 const rlsContext = new AsyncLocalStorage();
+const classroomTransaction = new AsyncLocalStorage();
 const readContext = new AsyncLocalStorage();
 const consentChanges = new AsyncLocalStorage();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -201,19 +203,20 @@ async function seedDemoRelational(executor) {
   for (const item of demoState.centers) {
     await executor.query(
       `insert into unicornio_centers (
-         legacy_id, academic_year_id, name, code, type, city, support_contact,
+         legacy_id, academic_year_id, name, code, type, city, support_contact, country, region, province,
          status, created_at, updated_at
        ) values (
          $1, (select id from unicornio_academic_years where legacy_id = $2),
-         $3, $4, 'OTHER', $5, $6, $7, $8, $9
+         $3, $4, 'OTHER', $5, $6, $10, $11, $12, $7, $8, $9
        ) on conflict (legacy_id) do update set
          academic_year_id = excluded.academic_year_id, name = excluded.name,
          code = excluded.code, city = excluded.city, support_contact = excluded.support_contact,
+         country = excluded.country, region = excluded.region, province = excluded.province,
          status = excluded.status, updated_at = excluded.updated_at`,
       [
         item.id, item.academicYearId, item.name, item.code, item.city,
         item.questionnaireSupportContact || null, item.isActive ? 'ACTIVE' : 'INACTIVE',
-        item.createdAt, item.updatedAt,
+        item.createdAt, item.updatedAt, item.country, item.region, item.province,
       ],
     );
   }
@@ -297,6 +300,13 @@ async function loadFromPostgres() {
   });
 
   const sequencesResult = await pool.query('select name, value from unicornio_sequences');
+  for (const original of createDemoCenters()) {
+    const center = state.centers.find((c) => c.id === original.id && c.code === original.code && c.city === original.city);
+    if (center && !Object.hasOwn(center, 'country')) {
+      Object.assign(center, { country: original.country, region: original.region, province: original.province });
+    }
+  }
+  refreshDatedPlacements(state);
   sequencesResult.rows.forEach((row) => {
     sequences[row.name] = Number(row.value);
   });
@@ -591,6 +601,38 @@ function persistSequence(name) {
 
 const database = {
   state,
+  refreshDemoPlacements() {
+    refreshDatedPlacements(state);
+  },
+  demoOrganizationTransaction(callback) {
+    // Queue alongside ordinary demo writes. Apply only changed fields after a successful commit.
+    const operation = writeQueue.then(async () => {
+      const patches = new Map();
+      const patch = (collection, fields) => {
+        if (!patches.has(collection)) patches.set(collection, []);
+        patches.get(collection).push(fields);
+      };
+      function merge(items, updates) {
+        const byId = new Map(items.map((item) => [item.id, item]));
+        for (const fields of updates) byId.set(fields.id, { ...byId.get(fields.id), ...fields });
+        return [...byId.values()];
+      }
+      const result = await runTransaction(async (client) => {
+        refreshDatedPlacements(state);
+        const value = await callback(client, state, patch);
+        for (const [name, updates] of patches) {
+          await client.query('update unicornio_collections set data=$2, updated_at=now() where name=$1',
+            [name, JSON.stringify(merge(state[name], updates))]);
+        }
+        return value;
+      });
+      for (const [name, updates] of patches) state[name] = merge(state[name], updates);
+      refreshDatedPlacements(state);
+      return result;
+    });
+    writeQueue = operation.catch(() => {});
+    return operation;
+  },
   async initialize() {
     if (!env.databaseUrl) {
       throw new Error('DATABASE_URL es obligatorio. La demo tambien requiere PostgreSQL dedicado.');
@@ -707,6 +749,8 @@ const database = {
     });
   },
   async query(text, params = []) {
+    const active = classroomTransaction.getStore();
+    if (active) return active.query(text, params);
     if (!pool || persistenceMode !== 'postgres') {
       throw new Error('Esta operacion requiere PostgreSQL.');
     }
@@ -728,10 +772,23 @@ const database = {
     }
   },
   transaction(callback) {
+    const active = classroomTransaction.getStore();
+    if (active) return callback(active);
     return runTransaction(callback);
   },
-  questionnaireTransaction(callback) {
+  async questionnaireTransaction(callback) {
+    const active = classroomTransaction.getStore();
+    if (active) {
+      await active.query("select set_config('app.questionnaire_service_write','on',true)");
+      return callback(active);
+    }
     return runTransaction(callback, { questionnaireServiceWrite: true });
+  },
+  // Keep the device lock, RLS identity and the ordinary questionnaire operations
+  // on one connection until the answer, alert and audit have committed.
+  async withClassroomStudent(client, internalId, storageId, callback) {
+    await setLocalRequestIdentity(client, internalId, storageId);
+    return classroomTransaction.run(client, callback);
   },
   runAsUser(userId, callback, { legacyUserId = null } = {}) {
     if (!userId) throw new Error('El contexto RLS requiere una identidad.');

@@ -12,6 +12,8 @@ const questionnaireVersionTargeting = require('./011-questionnaire-version-targe
 const questionnaireServiceWriteBoundary = require('./012-questionnaire-service-write-boundary');
 const questionnaireResultUpsertPolicy = require('./013-questionnaire-result-upsert-policy');
 const questionnaireAnswerProfessionalRead = require('./014-questionnaire-answer-professional-read');
+const evaluationDesign = require('./015-evaluation-design');
+const questionCategoriesAndStages = require('./016-question-categories-and-stages');
 
 const migrations = [
   questionnairePilot,
@@ -28,6 +30,11 @@ const migrations = [
   questionnaireServiceWriteBoundary,
   questionnaireResultUpsertPolicy,
   questionnaireAnswerProfessionalRead,
+  evaluationDesign,
+  questionCategoriesAndStages,
+  require('./017-territory-and-student-transfers'),
+  require('./018-territory-consent-status'),
+  require('./019-classroom-tablets'),
 ];
 
 const expectedMigrationIds = Object.freeze(migrations.map((migration) => migration.id));

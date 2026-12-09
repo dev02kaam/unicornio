@@ -41,6 +41,7 @@ const {
 const questionnairesRouter = express.Router();
 questionnairesRouter.use(authMiddleware);
 questionnairesRouter.use(questionnaireContextMiddleware);
+questionnairesRouter.use('/evaluation-design', require('./evaluation-design.routes').evaluationDesignRouter);
 
 questionnairesRouter.get('/questionnaire-definitions', listDefinitionsController);
 questionnairesRouter.get('/questionnaire-campaigns', listCampaignsController);

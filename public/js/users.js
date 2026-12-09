@@ -396,6 +396,7 @@ function fieldModeForRole(role) {
 function updateFieldVisibility() {
   const mode = fieldModeForRole(userRole?.value);
   const needsBirthDate = isStudentRole(userRole?.value);
+  if (userCenter) userCenter.disabled = Boolean(needsBirthDate && users.find((u) => u.id === userForm.elements.id.value && u.role === 'STUDENT' && u.schoolId));
   if (userCenterField) {
     userCenterField.hidden = mode !== 'center';
     userCenterField.style.display = mode === 'center' ? '' : 'none';
@@ -485,6 +486,7 @@ function renderUsers() {
         return `
           <td class="table-cell-actions">
             <button class="button ghost table-row-action" type="button" data-edit-user="${escapeUserMarkup(user.id)}">Editar</button>
+            ${user.role === 'STUDENT' && user.isActive ? `<a class="button ghost table-row-action" href="/territorio.html?alumno=${encodeURIComponent(user.id)}">Traslados</a>` : ''}
             <button class="button ghost table-row-action" type="button" data-delete-user="${escapeUserMarkup(user.id)}">Eliminar</button>
           </td>
         `;
@@ -591,7 +593,7 @@ async function submitUserForm(event) {
   };
 
   if (mode === 'center') {
-    payload.schoolId = formData.get('schoolId') || null;
+    payload.schoolId = userCenter.value || null;
   } else if (mode === 'none') {
     payload.schoolId = null;
   }

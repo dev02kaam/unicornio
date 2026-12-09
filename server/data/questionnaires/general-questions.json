@@ -1,0 +1,1014 @@
+[
+  {
+    "category": "Contexto",
+    "stage": "PRIMARY",
+    "ageMin": 9,
+    "ageMax": 12,
+    "questions": [
+      {
+        "id": "GEN_PRI_CTX_001",
+        "text": "¿Con quién vives la mayor parte del tiempo?",
+        "options": [
+          "Con dos personas que me cuidan (por ejemplo, mamá y papá, dos mamás o dos papás)",
+          "Con una persona que me cuida",
+          "Vivo en dos casas o alterno entre hogares",
+          "Con otros familiares o cuidadores / Prefiero no decirlo"
+        ],
+        "audio": {
+          "luna": "7d503e1f2f04d79b3b6474d9b448f7fc12f8e9506ef4c711cae4ff66cbf5e0ce",
+          "nico": "ec58bbac1b9547cdf6fb24a980fcceb574972d2ab49a82555a8d4d91c0b4375a"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_002",
+        "text": "¿Tienes hermanos o hermanas?",
+        "options": [
+          "No tengo",
+          "Tengo uno/a",
+          "Tengo dos o más",
+          "Tengo hermanastros/as u otros niños con quienes convivo"
+        ],
+        "audio": {
+          "luna": "a689c872ad6b1885c5e52204de7ecb0d67f432192631ddca51fe2b04b9b717f2",
+          "nico": "5dbe30964b53af242bb249053f778e13d064e1f6fea26203cda6cc20bf448796"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_003",
+        "text": "¿Has ido alguna vez a un psicólogo o psicóloga?",
+        "options": [
+          "Nunca",
+          "Sí, alguna vez en el pasado",
+          "Sí, voy actualmente",
+          "No lo sé / Prefiero no responder"
+        ],
+        "audio": {
+          "luna": "40cdc2f89bbd5b04eed195397480c407aa98e81aa49b4bc9b935122838741ae9",
+          "nico": "0d7f840737fec53b897e0a60ca6e87b20ee3726ff68f550eda976041ddc979af"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_004",
+        "text": "¿Tienes alguna alergia, intolerancia o problema de salud que debamos conocer?",
+        "options": [
+          "No que yo sepa",
+          "Sí, una alergia o intolerancia",
+          "Sí, otro problema de salud",
+          "No lo sé / Prefiero no responder"
+        ],
+        "audio": {
+          "luna": "5e6697fd0ec45fc9987eef0b4f6bc40ffb22103992a901b7e4c6020f0d4bf66c",
+          "nico": "21381c74d73ab9f4ab405bfc91b239c8eccdcc8981b80a107aac6795a3c7f792"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_005",
+        "text": "Cuando estás triste o preocupado/a, ¿puedes contárselo a la persona adulta que te cuida?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "216ff522eab477b3aef18bb3e97b6ba0cec4f68745c7cf115694afe93c6500ce",
+          "nico": "f206a38e2f598d70deb00b1a6a68e234407a93380dd4cc2cc478f78c92e85409"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_006",
+        "text": "Cuando algo te preocupa, ¿se lo cuentas a tus amigos o amigas?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "3d947191818f45a4d96ae4895c9b339931539e97cb409f055c18883c5a4b3694",
+          "nico": "cb38934ffd64c453ba8ecb5645cb89c25ceb704180b186105336d1f137f4c196"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_007",
+        "text": "Si tienes un problema en el colegio, ¿puedes hablar con algún profesor o profesora?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "71b9aac30f460a7942b73807b73830192c90fc6a530dbbc39530b9679c73592a",
+          "nico": "fd51544522ed5522f033f2237c856fb754e38fc8cdbd98919a7d0015c33c326f"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_008",
+        "text": "¿Te gusta ir al colegio?",
+        "options": [
+          "Nada",
+          "Poco",
+          "Bastante",
+          "Mucho"
+        ],
+        "audio": {
+          "luna": "c063e6ba7768a81921feaa93b67889236910cc72786ae52fba022c1e581e0550",
+          "nico": "06f4944a8cdfd6dc21a76a16b4ee630101e4d9501f54cd34a85affb03a89d9da"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_009",
+        "text": "¿Sientes que tienes amigos o compañeros con quienes estás a gusto?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "9686c1cb9f13cd20a75038854f31a1ddf63447615f319e0bc7debb8c0500d1a1",
+          "nico": "c88953fdabd7c0d99113e8972eb9626b2f82a055cabe2f60bc7e9a5a29868011"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_010",
+        "text": "¿Alguna vez otros niños o niñas te han hecho daño o te han tratado mal varias veces a propósito?",
+        "options": [
+          "Nunca",
+          "Sí, hace tiempo, pero ya no ocurre",
+          "Sí, durante este curso",
+          "Sí, me está pasando ahora"
+        ],
+        "audio": {
+          "luna": "bfd9f2b9ca0e803f966a587efec57c11aa767b1d538099a30dd3fb6bf942baf4",
+          "nico": "5a22ec6342222aad59ec0187370b39b01a416679b3df7c34ce9d2b5be7b3afb1"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_011",
+        "text": "¿Tienes actividades o aficiones que te gustan y te hacen disfrutar?",
+        "options": [
+          "No tengo ninguna ahora",
+          "Tengo alguna, pero casi nunca la hago",
+          "Sí, disfruto de ellas algunas veces",
+          "Sí, disfruto de ellas con frecuencia"
+        ],
+        "audio": {
+          "luna": "53367880f0f797f0442cc9ffc0d56ba9cadbf7e12e31821999c21ab448c4f3e3",
+          "nico": "387f420e6929127450daeb214c9046752cca3dbb2982cd965c88d7ebb7348df9"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_012",
+        "text": "En los días de colegio, ¿sueles dormir y descansar bien?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "82fceedf2ed620b45174a1815a03f2d5eee14c2a1f225db5a7bdd77e2476fec9",
+          "nico": "1d1f96780c7d9e8520e1b89c46f518541da0a2d6be752a53a0c25af410a491e9"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_013",
+        "text": "¿Sueles tener tiempo para jugar, descansar o hacer cosas que te gustan?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "d24c85ef14dc6cb4e4339c7f7b6f20d67936594548fc08cea2919a6a588a8feb",
+          "nico": "764443a4a2bbdf58e7ee0f28a883f5f9efc34dd7c461a38a03482301e40542d6"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_014",
+        "text": "Cuando tienes un problema importante, ¿sientes que hay alguien que te ayuda?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "309014833462164ba7106e1d64708a380c37955364ac91d71f35bdd436d0c581",
+          "nico": "ce6b54d49af3235f78a7e90c36730f2cb1eb91b5747cc97ac962e4b87d0f5d00"
+        }
+      },
+      {
+        "id": "GEN_PRI_CTX_015",
+        "text": "¿Te sientes seguro/a y tranquilo/a en casa?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "08e485165ebf644c9cd4a6f1207128ee8063a331e5cb416ef7cc78916ed8a430",
+          "nico": "47cec7c5cef658b32fcb65dc73b92a35d9c61a7cb13d5a6ef3d0e4de0155c1d3"
+        }
+      }
+    ]
+  },
+  {
+    "category": "Hábitos",
+    "stage": "PRIMARY",
+    "ageMin": 9,
+    "ageMax": 11,
+    "questions": [
+      {
+        "id": "GEN_PRI_HAB_001",
+        "text": "¿Tienes un móvil, tableta u otro dispositivo que puedas utilizar para jugar o conectarte a internet?",
+        "options": [
+          "No tengo ni utilizo uno habitualmente",
+          "Utilizo uno compartido con mi familia",
+          "Tengo uno propio, pero con normas de uso",
+          "Tengo uno propio y lo utilizo sin muchas limitaciones"
+        ],
+        "audio": {
+          "luna": "5f1a70703832bfacd3dc839621c0b2cf185529f98ac89333a5366e014c5bc205",
+          "nico": "4ac6965bfc9594f5fbc9810204eeeeffd5c6599e1a37ff25bcc9e45f23f49cfd"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_002",
+        "text": "En un día normal de colegio, ¿cuánto tiempo pasas usando pantallas para divertirte, sin contar los deberes?",
+        "options": [
+          "Menos de 1 hora",
+          "Entre 1 y menos de 2 horas",
+          "Entre 2 y menos de 4 horas",
+          "4 horas o más"
+        ],
+        "audio": {
+          "luna": "16dcb297d805efdf8d35c8cb475a04a64975e39e4c3eefd9b9fb4ac3d6711660",
+          "nico": "004fb79b7adfbbdc84fdd8432e42b6bdd15a5129a791c6448adb291772c2ba69"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_003",
+        "text": "¿Utilizas el móvil, la tableta o los videojuegos cuando ya deberías estar durmiendo?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "6105ca909d9af6e1fab95d87db62f2e34d3ebd4c52c848ba319cb8caf7711dd0",
+          "nico": "fd6efe8dfc7daf6d00a68c2807a4d6f694f9374c3b0bbf04ac2ac413afad75b6"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_004",
+        "text": "¿Te cuesta dejar de utilizar las pantallas cuando tienes que hacer otra cosa?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "eac5ec842d95fba5d75f5e4f9a7d86f9bcad9295f00b35149b579002fde6fe62",
+          "nico": "c34c09da94273accc65a930b1acc3466a4affcde14e2992d2d7a5602712a7182"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_005",
+        "text": "¿Alguna vez has visto en internet imágenes o vídeos que te han asustado, confundido o hecho sentir incómodo/a?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Muchas veces"
+        ],
+        "audio": {
+          "luna": "d3088986816db115bbfc4dc7c1561798b9b5949610291f923db4921b16725da4",
+          "nico": "fb401b04ea0b67ebee1875ff366bea7d93ee1e6d132b30c258997f9701b6c786"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_006",
+        "text": "Si algo de internet te preocupa, ¿puedes contárselo a una persona adulta de confianza?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "e65e781fd361849aa2b9e5ab4c753e588b8c1c5766721cb727792c7594a25a85",
+          "nico": "596de6156d1240c2a03ae0be2b53bf1a34a24f1a0ec44d510586eb20e11e7a87"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_007",
+        "text": "¿Con qué frecuencia comes fruta o verdura?",
+        "options": [
+          "Nunca o casi nunca",
+          "Algunos días",
+          "La mayoría de los días",
+          "Todos los días"
+        ],
+        "audio": {
+          "luna": "50e9f46e62b71de76dad840f73b0ce663a5cc624129e128ca0304bb43e072671",
+          "nico": "349bf82ebb06b08c850c010ce9101e91eec75ccad10b3f92fb9928d4d9a9aa21"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_008",
+        "text": "¿Con qué frecuencia tomas chucherías, bollería, refrescos azucarados o comida rápida?",
+        "options": [
+          "Nunca o casi nunca",
+          "Un día por semana o menos",
+          "Varios días por semana",
+          "Todos o casi todos los días"
+        ],
+        "audio": {
+          "luna": "6d27725e57e771af79b67cb401f1c255b6d6d296d08a0b0688ade8ee2cdabcbe",
+          "nico": "f0d77663d48752c2528c5eddd35e98819ce74bf8973136a64be25a8924a2cb78"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_009",
+        "text": "¿Sueles desayunar antes de empezar las clases?",
+        "options": [
+          "Nunca",
+          "Algunos días",
+          "La mayoría de los días",
+          "Todos los días lectivos"
+        ],
+        "audio": {
+          "luna": "080b200bcf7af41635cfee64af6db59c5a82038b442d0fabd9caa908767bf5af",
+          "nico": "190956a74d126a0a4c459d0d3344e48f998ad1b41961a8f279530d43c7483f97"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_010",
+        "text": "Cuando te miras al espejo, ¿te sientes a gusto con tu aspecto físico?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "6519ef4502b78cb2924c5f567cea811a1a69d983f28e1afd1746e974eca99df8",
+          "nico": "afa68fc819920a4740b13be3358587e8a2d6710f3ed8689015a55256fe7fc8f3"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_011",
+        "text": "¿Te preocupas por alguna parte de tu cuerpo o de tu aspecto físico?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "da39e3a72eb3c3d35871521dd19528156159f1258d4c2af216382aa253a78e37",
+          "nico": "27dafa3faf1e75d859028620f7171929d2735a09788dc2b22282a4eb120f92d6"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_012",
+        "text": "¿Has dejado de hacer algo que te gusta porque te daba vergüenza tu aspecto físico?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "b937ae24ff36b0600a067db2905f5733eb4a701e06a5c222a287d19ec571fe9c",
+          "nico": "ea46e5b3e63ebe1271c615b0a85728e1add24b6bdf9cda042f67c11f32def85c"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_013",
+        "text": "¿Cuántos días a la semana juegas activamente, haces deporte, bailas o realizas alguna actividad en la que te mueves bastante?",
+        "options": [
+          "Ninguno",
+          "1-2 días",
+          "3-5 días",
+          "6-7 días"
+        ],
+        "audio": {
+          "luna": "c4a5c308a2c9aa2063395823214f0d5f064a41a30ae9afa961688c49873fc6ad",
+          "nico": "174723cf2af86a1d4f4d601b70d3f3399fe03d315714f690ed17dce1a3f89c7e"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_014",
+        "text": "¿Cuántas horas duermes normalmente las noches antes de ir al colegio?",
+        "options": [
+          "Menos de 8 horas",
+          "De 8 a menos de 9 horas",
+          "De 9 a 11 horas",
+          "Más de 11 horas"
+        ],
+        "audio": {
+          "luna": "bb74159669c5d159887a6a07a8418249b53e1f59b7d222422d608bbf9757ac72",
+          "nico": "b307da7e701b7fa329846df0fe605f3ab72d9ef39841979b6f922b4ddcefea35"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_015",
+        "text": "¿Te despiertas cansado/a o con sueño durante las clases?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "7b418d35d15384214539d93be784f0c6de1563a11df033418e87251affc75c53",
+          "nico": "4414805b09386fe55ab1b1f1ff442f25cafad42913f788f9d94ce0840bddb7db"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_016",
+        "text": "¿Has hecho algo que no querías porque otros niños o niñas te insistieron?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Muchas veces"
+        ],
+        "audio": {
+          "luna": "81d80d05801d6b6a3d58a4bfb29db7d7792e3251bbe9969be8e13bfbb2607360",
+          "nico": "65ecfa0ec2cf46d1c908c6a7ace0b704914586ca8955e4c0a03cdf4b89d164b5"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_017",
+        "text": "¿Alguna vez alguien te ha ofrecido probar alcohol, un cigarrillo o un vapeador?",
+        "options": [
+          "Nunca",
+          "Sí, pero no lo probé",
+          "Sí, y lo probé alguna vez",
+          "Prefiero no responder"
+        ],
+        "audio": {
+          "luna": "d033c56630cb095072c64a1cf2bfd8a3ab720b164187f3d344d3fec7524699f0",
+          "nico": "042a0a219a46c6ed90c76a9c0200880347ebfebd7219395f944382ff493bec5e"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_018",
+        "text": "¿Sientes que puedes preguntar a una persona adulta de confianza sobre los cambios de tu cuerpo al crecer?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "de53c0c016c63573af8a8eec0d331fa2ad9a6c2e89246069216be17351f5aa68",
+          "nico": "bf3e53c4802cb99fe797206c2941744d4a60bc0d9595f4154ec6bff9e5076fea"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_019",
+        "text": "¿Sabes que puedes decir «no» si alguien te pide algo relacionado con tu cuerpo que te incomoda?",
+        "options": [
+          "No lo sabía",
+          "Tengo dudas",
+          "Creo que sí",
+          "Sí, y sé a quién pedir ayuda"
+        ],
+        "audio": {
+          "luna": "b534a69857b721d6ec2d28a03815f12c122245a54895fcb9e6b7b0c98475166c",
+          "nico": "a650fd1554786a982b5e5984ae5d20af5c3749914e939a7c2bd3ae9c9f86d2ab"
+        }
+      },
+      {
+        "id": "GEN_PRI_HAB_020",
+        "text": "¿Tienes tiempo durante la semana para descansar, jugar o hacer algo que te guste?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "luna": "c115cf133cb4032f5e0f52df9a7e8687807fe8399bd505bcc49c2131f9c0c223",
+          "nico": "4bf91bcd28a2994ae71340ef1d499d5ec08c6f44248d6352d37342640c3fcfb9"
+        }
+      }
+    ]
+  },
+  {
+    "category": "Contexto",
+    "stage": "SECONDARY",
+    "ageMin": 13,
+    "ageMax": 16,
+    "questions": [
+      {
+        "id": "GEN_SEC_CTX_001",
+        "text": "¿Cuál es tu situación de convivencia habitual?",
+        "options": [
+          "Convivo con dos figuras parentales o cuidadoras",
+          "Convivo con una figura parental o cuidadora",
+          "Alterno mi residencia entre dos hogares",
+          "Convivo con otros familiares o cuidadores / Prefiero no responder"
+        ],
+        "audio": {
+          "orion": "4ceea2735f068ffcd6c01f95b8125f214d465fe9112b83a491f81ba6a70bdd8d",
+          "sol": "7b6ba5b3e2793ffee9591e08d5388c88836ed26ef807cceaffa0c831865634f5"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_002",
+        "text": "¿Tienes hermanos o hermanas?",
+        "options": [
+          "No",
+          "Uno/a",
+          "Dos o más",
+          "Hermanastros/as u otras relaciones familiares similares"
+        ],
+        "audio": {
+          "orion": "c855a81d8abcbfec77df6316a93f0b1ca8d47323997214e818f10f7a260145c8",
+          "sol": "187eba67218f964604f947c19729e1df416cc961714d7e9f874a0815df2eb5e1"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_003",
+        "text": "¿Has recibido atención psicológica alguna vez?",
+        "options": [
+          "Nunca",
+          "Sí, anteriormente",
+          "Sí, actualmente",
+          "No lo sé / Prefiero no responder"
+        ],
+        "audio": {
+          "orion": "61ba0881af3328cf71aec57e4fa5b893e559bd97c95286b3aa03fb23d492f2bf",
+          "sol": "e36716d238bf98682ad52ea628eef56d5c71973f65c781c1fc25b7ab3dbc0999"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_004",
+        "text": "¿Tienes alguna alergia, intolerancia o condición de salud relevante?",
+        "options": [
+          "No que yo sepa",
+          "Sí, alergia o intolerancia",
+          "Sí, otra condición de salud",
+          "No lo sé / Prefiero no responder"
+        ],
+        "audio": {
+          "orion": "dd23adc15e65313db511a051142733a736c7bd20ffb57e6cd3a93ca04a782076",
+          "sol": "4e7e4225d72be63c4a13f476420008fe2107bca9af39ffbdfdb8f196bcb30407"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_005",
+        "text": "Cuando atraviesas dificultades emocionales, ¿puedes hablar con tu familia o las personas que te cuidan?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "e0daf926f8ff9e4fa090719644864a57f8527dafda00dfa83d7be1da4f33768d",
+          "sol": "01ebebab3c782273564e9b27de84ec3175ea65c75919ce276738302afab424af"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_006",
+        "text": "¿Compartes tus preocupaciones o emociones con amigos o amigas de confianza?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "0067c64f8ea5721d5de67b91f1ebe19d42374a58ba97214ff80005396bbf3244",
+          "sol": "ad564fd857cc0c1feab67c864a3dfdd58d504e13edefaa265fc9c245739f0d4f"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_007",
+        "text": "¿Sientes que puedes acudir a un profesor, tutor u orientador cuando necesitas ayuda?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "52acf27cba9cffa6220de67b657fc96f10f4185a634bf4cd2e08a04c04f811f8",
+          "sol": "79d80d6bdbcd038cc809405b3eedec2187503f826ff78104fcdeb744382e735d"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_008",
+        "text": "¿En qué medida te gusta asistir a tu centro educativo?",
+        "options": [
+          "Nada",
+          "Poco",
+          "Bastante",
+          "Mucho"
+        ],
+        "audio": {
+          "orion": "7ba1230f539e30ca40e1adb393e2990e1042c929f2af21bfa606321c35c59578",
+          "sol": "9456486ee1630fd0661a6633375c7789c080c5b20e08f10a0074d0db3806f9c8"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_009",
+        "text": "¿Te sientes integrado/a y aceptado/a por tu grupo de compañeros?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "0878cdd966d16f54daaebb9021e7f969c9e19948215138a696fe5e9233c55ee1",
+          "sol": "3b1ab699bf33f95592479abde0ab81ce124abddb4779c2e6bde41462b322618f"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_010",
+        "text": "¿Has sufrido acoso escolar o ciberacoso en algún momento de tu vida?",
+        "options": [
+          "Nunca",
+          "Sí, en cursos anteriores",
+          "Sí, durante este curso",
+          "Sí, actualmente"
+        ],
+        "audio": {
+          "orion": "e400f981a8bd4e5c49143cd05bbf6a67acdd5a97f1f89e38a1bb70937eac1b3f",
+          "sol": "2f9da7609c232554b0a13a6e2abfcb10594e75f24535b11ea476133b4e1ba1a3"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_011",
+        "text": "¿Dispones de aficiones o actividades que te proporcionan satisfacción personal?",
+        "options": [
+          "No, actualmente ninguna",
+          "Sí, pero apenas puedo realizarlas",
+          "Sí, algunas veces",
+          "Sí, con frecuencia"
+        ],
+        "audio": {
+          "orion": "cc158a92ea529bd6260d19048485e8860dd2f38d48719a4337820322d23503aa",
+          "sol": "46382056978f6f9ff2e8be93f7a95f339fd53c927058eadb9e3a0ea5c8ecc43d"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_012",
+        "text": "¿Consideras que duermes lo suficiente y descansas adecuadamente?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "d0a1d003dcb29cfa4479dd1cc3042f31ad86020328b3ec1ad698c19b48a7e9b8",
+          "sol": "37adbc8ac4ac8da4fdd2a5906e2c5fb837540e0fa5744408c106823f12a714a8"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_013",
+        "text": "¿Tienes tiempo para actividades personales, descanso y ocio?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "b2a680e7709f48c1189572cacfabf89e4ccc22ba1b86051a7efc2fa7414f9672",
+          "sol": "f9057fb9caa11f144f1b53b2a429fd01d7a407113abef952d4542ef187d38325"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_014",
+        "text": "Cuando tienes un problema importante, ¿sientes que cuentas con apoyo emocional?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "9980bea0e75dee45b080c9ea42bdbbceb7854c76c921e44c1aacf41354b8c7f6",
+          "sol": "0c2d1a895cc2a08b6776437bce3b0b9a299212c8258190236d6ec8dad4cd1cd4"
+        }
+      },
+      {
+        "id": "GEN_SEC_CTX_015",
+        "text": "¿Te sientes seguro/a y respetado/a en tu entorno familiar?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "cfb754acb42a4b135897ed0a39cf214280a45a3fb6f68de29dd3e4ed2d2b0b43",
+          "sol": "e618f5de06f87acb51e838304dcd4b56dec3721509b1f13be422349bfc535aa6"
+        }
+      }
+    ]
+  },
+  {
+    "category": "Hábitos",
+    "stage": "SECONDARY",
+    "ageMin": 12,
+    "ageMax": 16,
+    "questions": [
+      {
+        "id": "GEN_SEC_HAB_001",
+        "text": "¿Dispones de un teléfono móvil con acceso a internet?",
+        "options": [
+          "No tengo móvil",
+          "Utilizo uno compartido o prestado",
+          "Tengo uno propio con supervisión o normas de uso",
+          "Tengo uno propio con uso autónomo"
+        ],
+        "audio": {
+          "orion": "56111e1bb4b734a08c2ce5a5126e404e19384da80ee8489fa69dea69d0dfeb62",
+          "sol": "5cca5093f2c98fa1506d8ac2702d13f9fcc87256feeae27467667883293b3dd4"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_002",
+        "text": "En un día lectivo, ¿cuánto tiempo utilizas pantallas para ocio, redes sociales, vídeos o videojuegos, excluyendo tareas académicas?",
+        "options": [
+          "Menos de 1 hora",
+          "Entre 1 y menos de 2 horas",
+          "Entre 2 y menos de 4 horas",
+          "4 horas o más"
+        ],
+        "audio": {
+          "orion": "5d259858a79b6ab40efa9e95f0bb18b31f1b5b0f67335dcef8a29e7db4f12539",
+          "sol": "1b68cf252d686dad198afde5c6c4c73eb0cde73501789b41404399086ae7f8c2"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_003",
+        "text": "¿Con qué frecuencia utilizas redes sociales, vídeos o videojuegos después de la hora a la que tenías previsto dormir?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "b8a7df468837017aa3abfb300858793dc88cd3bd9b910d714df80d3cb354c88a",
+          "sol": "2ca455e136ee1f241fc7e40c16dc05f78cabb884a489579c7e011e8cef0d5b76"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_004",
+        "text": "¿Te resulta difícil controlar el tiempo que pasas conectado/a, aunque quieras dejarlo?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "2c66c053656ab5a2906faacecd71b3b6d8af9a85c1cb572d6b82bd1c531084c3",
+          "sol": "58a93864bd2833ea1b955704e89d622d980e015875a14206076b054f8c72af21"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_005",
+        "text": "Durante el último año, ¿has visto sin buscarlo contenidos sexuales explícitos, violentos o que te hayan hecho sentir incómodo/a?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Prefiero no responder"
+        ],
+        "audio": {
+          "orion": "2028c5c172398124e30914873a0fa8bb1f1227bf6e706ffd6633c1646e44bdfd",
+          "sol": "e045ca6fdb98407973e352b57c21f404856c9872e0b293027200e2c941553d6c"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_006",
+        "text": "¿Con qué frecuencia consumes fruta o verdura?",
+        "options": [
+          "Nunca o casi nunca",
+          "Algunos días",
+          "La mayoría de los días",
+          "Todos los días"
+        ],
+        "audio": {
+          "orion": "1b5a4d0be50d6dd3c1a53e50de0f6a175753080ea79156436a2c6f87765f0026",
+          "sol": "da4ede5e714792238558462d1a4aa961e83454bf04c1475cccd467b18b037cfb"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_007",
+        "text": "¿Con qué frecuencia consumes bollería, chucherías, bebidas azucaradas o comida rápida?",
+        "options": [
+          "Nunca o casi nunca",
+          "Un día por semana o menos",
+          "Varios días por semana",
+          "Todos o casi todos los días"
+        ],
+        "audio": {
+          "orion": "12e2efcb32ae3e1bcb3a708958c1eeeba38e1b19f1ae285d9914c21570e84d85",
+          "sol": "11175e263e2fa446f3b0fc3746e79bb219f63fddd226c68d1523db42fd6c0556"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_008",
+        "text": "¿En qué medida te sientes satisfecho/a con tu imagen corporal?",
+        "options": [
+          "Nada",
+          "Poco",
+          "Bastante",
+          "Mucho"
+        ],
+        "audio": {
+          "orion": "0f5e43191aef4957dfd0db181bb11e583908d3090ae4029f47e17c091ad8bd55",
+          "sol": "17b47318beea69f979613c2f88d296c6e371d078201332f9aeddde2415bb3031"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_009",
+        "text": "¿Con qué frecuencia comparas negativamente tu aspecto físico con el de otras personas, incluidas las que ves en redes sociales?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "694217bf478f161a6b2ec0872259834b36f6737d2ee9f707043e6cdaf9545794",
+          "sol": "de4ca768214d08ffdceefffb4565a21bf0604cac973da739949d73abc9102b12"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_010",
+        "text": "¿Has dejado de comer, saltado comidas o seguido dietas restrictivas por preocupación por tu peso o aspecto físico?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Con frecuencia"
+        ],
+        "audio": {
+          "orion": "b312d84f1fb7d5124936b1c187ee267da269f711ead78ee1986df682c19e409a",
+          "sol": "023a12eeea5016a4f1c52a26bb4ad79ea9f9ae4925dc25e7be87263f77badf29"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_011",
+        "text": "¿Cuántos días a la semana realizas actividad física que te hace moverte bastante?",
+        "options": [
+          "Ninguno",
+          "1-2 días",
+          "3-5 días",
+          "6-7 días"
+        ],
+        "audio": {
+          "orion": "e4822c28d5d8feedd19792c61fb8d879ae70dc6c19c74d7da72bf425383309ad",
+          "sol": "330deb7d82baff224911662308a3b9e397367f4f6adf237c9d8e783ea222c4a3"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_012",
+        "text": "¿Cuántas horas duermes habitualmente las noches anteriores a clase?",
+        "options": [
+          "Menos de 7 horas",
+          "De 7 a menos de 8 horas",
+          "De 8 a 10 horas",
+          "Más de 10 horas"
+        ],
+        "audio": {
+          "orion": "bfbbaefc51f81aba4a4450d83e203ea19dfba3c032a56b6db3db976da0e1426c",
+          "sol": "1ee1380e05377297a3642adf1df5a1da8b42ed9dc64723ff90cad3ec49f45591"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_013",
+        "text": "¿Cuándo fue la última vez que consumiste alguna bebida alcohólica, aunque fuera poca cantidad?",
+        "options": [
+          "Nunca he consumido",
+          "Hace más de 12 meses",
+          "En los últimos 12 meses, pero no en los últimos 30 días",
+          "En los últimos 30 días"
+        ],
+        "audio": {
+          "orion": "37c0af4bcb4537413bea3d65408d0d47b3aa32c9a9b22fce5655a5b7a3e427c6",
+          "sol": "02e0e35eab9a62eef4bde33fc2778d43e5fca71be7d6597928796f829afc4463"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_014",
+        "text": "¿Cuándo fue la última vez que fumaste tabaco o utilizaste un vapeador o cigarrillo electrónico?",
+        "options": [
+          "Nunca",
+          "Hace más de 12 meses",
+          "En los últimos 12 meses, pero no en los últimos 30 días",
+          "En los últimos 30 días"
+        ],
+        "audio": {
+          "orion": "c38868867af283dd4d42d39d8f1268fe5208184823f12b4b6b8bb6a38901ef9e",
+          "sol": "9ea516aea5677c0bf33a5cbe4d006b82969b513957ee9659259d8e5369a26c82"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_015",
+        "text": "¿Cuándo fue la última vez que consumiste alguna droga para experimentar sus efectos, sin indicación médica?",
+        "options": [
+          "Nunca",
+          "Hace más de 12 meses",
+          "En los últimos 12 meses, pero no en los últimos 30 días",
+          "En los últimos 30 días"
+        ],
+        "audio": {
+          "orion": "112430626ecb42b67e3ddeaa95a476f89dab59f4f778ecffa1cecd0901c46c97",
+          "sol": "6220c8b326e34710d482899528a66af1c35e5c5380da525750009779f0aab15a"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_016",
+        "text": "¿Has sentido presión de otras personas para consumir alcohol, vapear, tomar drogas o hacer algo que no querías?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Con frecuencia"
+        ],
+        "audio": {
+          "orion": "5239df160228ed80ebe03de5ec32dd03c2d8b71c4cf5d9eb618d056d38e201c0",
+          "sol": "ddb8c206eba7bd37e3fd74f82e8accb1337299e6dd50db435c2310b00569a917"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_017",
+        "text": "¿Consideras que tienes información fiable y adecuada para tu edad sobre sexualidad, consentimiento, anticoncepción y prevención de infecciones?",
+        "options": [
+          "No tengo información suficiente",
+          "Tengo poca información o muchas dudas",
+          "Tengo información, aunque algunas dudas",
+          "Tengo información suficiente y sé dónde consultar"
+        ],
+        "audio": {
+          "orion": "2d92ebd8a6491b2e8904bb23242524c813214ac535cd8123f48e65cfe5839ccb",
+          "sol": "bac5c18e9426429b89ddca070afbc1a95c0fe775ba3748ce05857b6480dd0279"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_018",
+        "text": "¿Sabes identificar una situación de presión sexual y a quién pedir ayuda si ocurre?",
+        "options": [
+          "No lo sé",
+          "Tengo muchas dudas",
+          "Creo que sí, aunque necesito más información",
+          "Sí, y conozco recursos de ayuda"
+        ],
+        "audio": {
+          "orion": "dd9c3ae0d05d2191803115137b221663b5a552bb86ce79d0232dd6585068c3a4",
+          "sol": "012b5cead077f4a3396405da0cc85596853208ceecde42506a17b07de2f9614b"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_019",
+        "text": "¿Alguna vez te han presionado para enviar imágenes íntimas o mantener conversaciones sexuales que no querías?",
+        "options": [
+          "Nunca",
+          "Una vez",
+          "Varias veces",
+          "Prefiero no responder"
+        ],
+        "audio": {
+          "orion": "2cf4bdc548e85b957056f2347a0ca0a64a9647cfa0ca258b606906a5c1dd6ec7",
+          "sol": "eead548b2bbc81af0edf4bf6c39b8891d4ccdd53ea230c8e5f04e9ab63c42043"
+        }
+      },
+      {
+        "id": "GEN_SEC_HAB_020",
+        "text": "Cuando tienes dudas o problemas relacionados con tu cuerpo, sexualidad, consumo de sustancias o internet, ¿puedes acudir a una persona adulta o profesional de confianza?",
+        "options": [
+          "Nunca",
+          "A veces",
+          "A menudo",
+          "Siempre"
+        ],
+        "audio": {
+          "orion": "b6d0169eb47e4a4a63ab20e715b806e96f729470cb967008c596b76c75deac80",
+          "sol": "8706a537ed61e8621d6261ea393b31d511c22cc33ffcd1b8dedf26efc6c0706f"
+        }
+      }
+    ]
+  }
+]

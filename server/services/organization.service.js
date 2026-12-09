@@ -412,7 +412,7 @@ function listGroupsForCenter(centerId, user) {
   }
 
   const groups = getCenterGroups(center.id).filter((group) => group.isActive);
-  if (['FAMILY', 'STUDENT'].includes(String(user?.role || '').toUpperCase())) {
+  if (['FAMILY', 'STUDENT', 'PROFESSIONAL', 'TEACHER'].includes(String(user?.role || '').toUpperCase())) {
     return groups
       .filter((group) => hasGroupAccess(user, group.id))
       .map((group) => buildGroupSummaryForUser(group, user));
@@ -583,6 +583,14 @@ function canManageMembership(user, centerId) {
   return isAdmin(user) || (isSchool(user) && hasCenterAccess(user, centerId));
 }
 
+function memberIdentity(user) {
+  return user.role === 'STUDENT' ? { id: user.id, role: user.role, isActive: user.isActive } : user;
+}
+
+function directoryMember(entry) {
+  return { ...entry, user: memberIdentity(entry.user) };
+}
+
 function assignUserToCenter(centerId, userId, data, actorUser) {
   const center = assertCenterExists(centerId);
   const user = assertUserExists(userId);
@@ -596,7 +604,8 @@ function assignUserToCenter(centerId, userId, data, actorUser) {
   }
 
   const assignments = database.getCollection('userCenterAssignments') || [];
-  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.centerId === center.id);
+  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.centerId === center.id
+    && (assignment.isActive || (!assignment.startsAt && !assignment.endsAt)));
   const role = normalizeCenterAssignmentRole(data.role, user);
   const desiredPrimary = data.isPrimary ?? (!getUserCenterAssignments(user.id).some((assignment) => assignment.isActive));
   const now = new Date().toISOString();
@@ -639,7 +648,7 @@ function assignUserToCenter(centerId, userId, data, actorUser) {
 
   return {
     assignment,
-    user: updatedUser || sanitizeUser(user),
+    user: memberIdentity(updatedUser || sanitizeUser(user)),
     center: buildCenterSummary(center),
   };
 }
@@ -653,7 +662,7 @@ function removeUserFromCenter(centerId, userId, actorUser) {
   }
 
   const assignments = database.getCollection('userCenterAssignments') || [];
-  const assignment = assignments.find((item) => item.userId === user.id && item.centerId === center.id);
+  const assignment = assignments.find((item) => item.userId === user.id && item.centerId === center.id && item.isActive);
 
   if (!assignment || !assignment.isActive) {
     throw new AppError('La asignacion no existe.', 404);
@@ -661,13 +670,15 @@ function removeUserFromCenter(centerId, userId, actorUser) {
 
   assignment.isActive = false;
   assignment.updatedAt = new Date().toISOString();
+  assignment.endsAt = assignment.updatedAt;
 
   const groupAssignments = database.getCollection('userGroupAssignments') || [];
   const centerGroupIds = new Set(getCenterGroups(center.id).map((group) => group.id));
   groupAssignments.forEach((item) => {
-    if (item.userId === user.id && centerGroupIds.has(item.groupId)) {
+    if (item.userId === user.id && item.isActive && centerGroupIds.has(item.groupId)) {
       item.isActive = false;
       item.updatedAt = assignment.updatedAt;
+      item.endsAt = assignment.updatedAt;
     }
   });
 
@@ -677,14 +688,15 @@ function removeUserFromCenter(centerId, userId, actorUser) {
 
   return {
     assignment,
-    user: updatedUser || sanitizeUser(user),
+    user: memberIdentity(updatedUser || sanitizeUser(user)),
     center: buildCenterSummary(center),
   };
 }
 
 function ensureCenterAssignmentForGroup(user, centerId, role, isPrimary = undefined) {
   const assignments = database.getCollection('userCenterAssignments') || [];
-  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.centerId === centerId);
+  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.centerId === centerId
+    && (assignment.isActive || (!assignment.startsAt && !assignment.endsAt)));
   const now = new Date().toISOString();
   const normalizedRole = normalizeCenterAssignmentRole(role, user);
   const desiredPrimary = isPrimary ?? (!getUserCenterAssignments(user.id).some((assignment) => assignment.isActive));
@@ -733,7 +745,8 @@ function assignUserToGroup(groupId, userId, data, actorUser) {
   const desiredPrimary = data.isPrimary ?? (!getUserGroupAssignments(user.id).some((assignment) => assignment.isActive));
   const now = new Date().toISOString();
   const assignments = database.getCollection('userGroupAssignments') || [];
-  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.groupId === group.id);
+  const existing = assignments.find((assignment) => assignment.userId === user.id && assignment.groupId === group.id
+    && (assignment.isActive || (!assignment.startsAt && !assignment.endsAt)));
 
   if (existing && existing.isActive) {
     throw new AppError('El usuario ya esta asignado a este grupo.', 409);
@@ -775,7 +788,7 @@ function assignUserToGroup(groupId, userId, data, actorUser) {
 
   return {
     assignment,
-    user: updatedUser || sanitizeUser(user),
+    user: memberIdentity(updatedUser || sanitizeUser(user)),
     group: buildGroupSummary(group),
     center: buildCenterSummary(center),
   };
@@ -794,7 +807,7 @@ function removeUserFromGroup(groupId, userId, actorUser) {
   }
 
   const assignments = database.getCollection('userGroupAssignments') || [];
-  const assignment = assignments.find((item) => item.userId === user.id && item.groupId === group.id);
+  const assignment = assignments.find((item) => item.userId === user.id && item.groupId === group.id && item.isActive);
 
   if (!assignment || !assignment.isActive) {
     throw new AppError('La asignacion no existe.', 404);
@@ -802,12 +815,13 @@ function removeUserFromGroup(groupId, userId, actorUser) {
 
   assignment.isActive = false;
   assignment.updatedAt = new Date().toISOString();
+  assignment.endsAt = assignment.updatedAt;
   database.setCollection('userGroupAssignments', assignments);
   const updatedUser = syncUserPlacementFromAssignments(user.id);
 
   return {
     assignment,
-    user: updatedUser || sanitizeUser(user),
+    user: memberIdentity(updatedUser || sanitizeUser(user)),
     group: buildGroupSummary(group),
   };
 }
@@ -820,6 +834,12 @@ function listCenterUsersForRequest(centerId, user) {
 
   const centerUsers = getCenterUsers(center.id);
   const role = String(user?.role || '').toUpperCase();
+  if (['TEACHER', 'PROFESSIONAL'].includes(role)) {
+    const groups = new Set(getUserGroupAssignments(user.id).map((a) => a.groupId));
+    const students = new Set(database.getCollection('userGroupAssignments')
+      .filter((a) => a.isActive && groups.has(a.groupId)).map((a) => a.userId));
+    return centerUsers.filter((entry) => entry.user.role !== 'STUDENT' || students.has(entry.user.id)).map(directoryMember);
+  }
   if (role === 'FAMILY') {
     return user.linkedStudentId
       ? centerUsers.filter((entry) => entry.user.id === String(user.linkedStudentId))
@@ -829,7 +849,7 @@ function listCenterUsersForRequest(centerId, user) {
     return centerUsers.filter((entry) => entry.user.id === String(user.id));
   }
 
-  return centerUsers;
+  return centerUsers.map(directoryMember);
 }
 
 function listGroupUsersForRequest(groupId, user) {
@@ -849,7 +869,7 @@ function listGroupUsersForRequest(groupId, user) {
     return groupUsers.filter((entry) => entry.user.id === String(user.id));
   }
 
-  return groupUsers;
+  return groupUsers.map(directoryMember);
 }
 
 function getAssignmentsForUserRequest(targetUserId, actorUser) {

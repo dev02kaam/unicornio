@@ -1,0 +1,61 @@
+.design-shell { width: min(100% - 32px, 1180px); margin: 0 auto; padding: 24px 0 64px; color: var(--text); }
+.design-header, .design-row, .design-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.design-header img { width: min(220px, 40vw); display: block; }
+.design-shell h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.35rem); line-height: 1.12; }
+#design-navigation { margin: 14px 0 22px; }
+.design-card > .design-fields { margin: 24px 0 14px; }
+.design-card .design-table { min-width: 0; }
+.design-card .design-table :is(td, th) { min-width: 0; padding: 11px 12px; vertical-align: middle; }
+.design-table td:first-child { width: 36%; overflow-wrap: anywhere; }
+.design-table td:first-child strong { font-weight: 600; }
+.design-table td:last-child { width: 1%; }
+.design-table tbody tr:last-child td { border-bottom: 0; }
+.design-table .table-mobile-details { display: none; }
+.design-table .table-empty { color: var(--muted); }
+.design-pager { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.design-card, .design-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 20px; padding: clamp(16px, 3vw, 32px); }
+.design-dialog { width: min(760px, calc(100% - 24px)); max-height: 90dvh; margin: auto; overflow: auto; }
+.process-dialog { width: min(940px, calc(100% - 24px)); }
+.design-dialog::backdrop { background: rgb(23 32 59 / 48%); }
+.quarter-section { margin-top: 26px; }
+.design-card .quarter-section h2 { margin-bottom: 10px; }
+.quarter-section .quarter-table { min-width: 640px; }
+.quarter-table tbody th { position: static; white-space: normal; width: 40%; font-weight: 600; }
+.quarter-table small { display: block; margin-top: 3px; color: var(--muted); font-weight: normal; }
+.design-card h2, .design-dialog h2 { margin: 0; font-size: 1.5rem; }
+.design-card h3, .design-dialog h3 { margin: 18px 0 4px; font-size: 1.08rem; }
+.design-shell label, .design-dialog label { display: grid; gap: 5px; font-size: .9rem; font-weight: 600; color: var(--text); min-width: 0; }
+.design-shell :is(input, select), .design-dialog :is(input, select, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+.design-shell fieldset, .design-dialog fieldset { display: grid; gap: 12px; border: 0; min-width: 0; padding: 0; margin: 12px 0; }
+.design-fields { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin: 12px 0; }
+.design-fields > label { flex: 1 1 160px; }
+.design-fields button { flex-shrink: 0; }
+.design-meta, .bank-list small { color: var(--muted); }
+.design-picker { background: var(--surface-soft); border-radius: 14px; padding: 16px; }
+.bank-list { margin: 8px 0 16px; padding: 0; list-style: none; }
+.bank-list li { border-top: 1px solid var(--border); padding: 12px 0; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.bank-list li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.bank-list small { display: block; margin-top: 4px; }
+.design-actions { justify-content: flex-start; }
+.design-shell .button.primary, .design-dialog .button.primary { background: var(--primary); border-color: var(--primary-strong); color: white; }
+.ordered-list .design-actions { flex-shrink: 0; }
+.design-shell .inline-check, .design-dialog .inline-check { display: flex; align-items: center; gap: 10px; margin: 16px 0; }
+.inline-check input[type=checkbox] { width: 18px; height: 18px; flex: none; }
+.option-row { display: grid; grid-template-columns: minmax(100px, 2fr) minmax(72px, .7fr) minmax(94px, 1fr) auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+.design-dialog audio { width: 100%; }
+.design-dialog form > label { margin: 15px 0; }
+.design-card [role=status], .design-dialog [role=status] { color: var(--primary-strong); }
+.design-shell [hidden], .design-dialog [hidden], #design-status:empty { display: none; }
+@media (max-width: 800px) {
+  .design-table :is(td, th):not(:first-child):not(:last-child) { display: none; }
+  .design-table .table-mobile-details { display: block; margin-top: 4px; color: var(--muted); line-height: 1.5; }
+  .design-table td:first-child { width: auto; }
+  .design-table td:last-child { white-space: nowrap; }
+  .design-table .table-empty { white-space: normal; }
+}
+@media (max-width: 620px) {
+  .option-row { grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+  .bank-list li { align-items: start; flex-wrap: wrap; }
+  .ordered-list .design-actions { flex-shrink: 1; }
+  .design-fields > label { flex-basis: 100%; }
+}

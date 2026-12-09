@@ -86,6 +86,10 @@ const invitationIssueLimiter = buildLimiter({
   namespace: 'invitation-issue', windowMs: 60 * 60 * 1000, max: 100,
   message: 'Se ha alcanzado el limite temporal de invitaciones.',
 });
+const tabletPreparationLimiter = buildLimiter({
+  namespace: 'tablet-prepare', windowMs: 10 * 60 * 1000, max: 300,
+  message: 'Demasiadas preparaciones de dispositivos. Vuelve a intentarlo en unos minutos.',
+});
 
 module.exports = {
   PostgresRateLimitStore,
@@ -93,4 +97,5 @@ module.exports = {
   loginLimiter,
   invitationAcceptLimiter,
   invitationIssueLimiter,
+  tabletPreparationLimiter,
 };

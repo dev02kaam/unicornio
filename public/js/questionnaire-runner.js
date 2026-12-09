@@ -42,6 +42,8 @@ const completionEyebrow = document.getElementById('completion-eyebrow');
 const completionTitle = document.getElementById('completion-title');
 const studentLogoutButton = document.getElementById('student-logout-button');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const classroomMode = location.pathname === '/aula.html';
+const runnerRequest = (path,options) => apiRequest((classroomMode ? '/aula' : '') + path,options);
 
 const QUESTION_AUDIO_ASSETS = Object.freeze({
   orion: Object.freeze({
@@ -90,6 +92,10 @@ function normalizeQuestionPrompt(value) {
 }
 
 function questionAudioAsset(characterId, question) {
+  const voice = question?.voices?.[characterId];
+  const audioRoot = classroomMode ? '/api/aula/audio/' : '/api/evaluation-design/audio/';
+  if (voice) return audioRoot + encodeURIComponent(voice);
+  if (question?.audioId) return audioRoot + encodeURIComponent(question.audioId);
   const characterAssets = QUESTION_AUDIO_ASSETS[String(characterId || '').toLowerCase()];
   return characterAssets?.[normalizeQuestionPrompt(question?.text)] || '';
 }
@@ -134,6 +140,11 @@ function setCompanionSupport(
 }
 
 function handleError(error) {
+  if (classroomMode && [401,403].includes(error?.status)) {
+    showGate('La sesión ha finalizado en este dispositivo. Avisa al profesional.');
+    location.replace('/aula.html?finalizada');
+    return true;
+  }
   if (error?.status === 401) {
     clearToken();
     window.location.href = '/login.html';
@@ -162,12 +173,25 @@ function renderAssignments() {
   assignmentIntro.hidden = !assignment;
   assignmentEmpty.hidden = Boolean(assignment);
   assignmentList.hidden = !assignment;
+  if (classroomMode) {
+    assignmentIntro.hidden = true;
+    assignmentList.replaceChildren();
+    if (assignment) {
+      const start = document.createElement('button');
+      start.type = 'button';
+      start.className = 'button primary';
+      start.dataset.startParticipant = assignment.id;
+      start.textContent = assignment.status === 'IN_PROGRESS' ? 'Continuar evaluación' : 'Empezar evaluación';
+      assignmentList.append(start);
+    }
+    return;
+  }
   assignmentList.innerHTML = assignment ? `
       <article class="assignment-item">
         <div>
           <span class="state-badge" data-tone="success">${assignment.status === 'IN_PROGRESS' ? 'Continuar' : 'Disponible ahora'}</span>
           <h2>${escapeMarkup(assignment.title)}</h2>
-          <p>${escapeMarkup(assignment.questionnaireTitle || 'Cuestionario experimental')} · ${escapeMarkup(assignment.ageRange || 'Edad no disponible')}</p>
+          <p>${escapeMarkup(assignment.questionnaireTitle || 'Proceso de evaluación experimental')} · ${escapeMarkup(assignment.ageRange || 'Edad no disponible')}</p>
         </div>
         <button class="button primary" type="button" data-start-participant="${escapeMarkup(assignment.id)}">${assignment.status === 'IN_PROGRESS' ? 'Continuar' : 'Empezar'}</button>
       </article>
@@ -219,7 +243,12 @@ function showQuestionIdle({ replay = Boolean(state.questionAudioAsset), invalida
 }
 
 function syncQuestionMedia(question) {
-  const character = window.UnicornioCompanion?.getCharacter?.() || { id: 'luna', name: 'Luna' };
+  let character = window.UnicornioCompanion?.getCharacter?.() || { id: 'luna', name: 'Luna' };
+  if (question.voices && !question.voices[character.id]) {
+    const counterpart = { sol: 'luna', luna: 'sol', nico: 'orion', orion: 'nico' };
+    const id = counterpart[character.id];
+    if (question.voices[id]) character = { id, name: id === 'orion' ? 'Orión' : id[0].toUpperCase() + id.slice(1) };
+  }
   if (state.questionVideoCharacterId !== character.id) {
     state.questionVideoCharacterId = character.id;
     const characterAssetRoot = `/assets/companions/${encodeURIComponent(character.id)}`;
@@ -316,13 +345,13 @@ function renderQuestion({ autoplay = true } = {}) {
   const total = state.definition.questions.length;
   const savedValue = state.pendingAnswers.get(question.number) ?? state.answers.get(question.number);
   questionText.textContent = question.text;
-  runnerQuestionCount.textContent = `Pregunta ${state.currentIndex + 1} de ${total}`;
+  runnerQuestionCount.textContent = `Pregunta ${state.currentIndex + 1} de ${total}${question.required === false ? ' · Opcional' : ''}`;
   runnerProgressbar.setAttribute('aria-valuemax', String(total));
   runnerProgressbar.setAttribute('aria-valuenow', String(state.answers.size));
   runnerProgressFill.style.transform = `scaleX(${state.answers.size / total})`;
   previousQuestionButton.disabled = state.currentIndex === 0;
-  nextQuestionButton.textContent = state.currentIndex === total - 1 ? 'Enviar cuestionario' : 'Guardar y continuar';
-  answerOptions.innerHTML = state.definition.responseScale.map((option) => `
+  nextQuestionButton.textContent = state.currentIndex === total - 1 ? 'Enviar proceso de evaluación' : 'Guardar y continuar';
+  answerOptions.innerHTML = (question.options || state.definition.responseScale).map((option) => `
     <label class="answer-choice">
       <input type="radio" name="answer" value="${escapeMarkup(option.value)}" ${savedValue === option.value ? 'checked' : ''} />
       <span>${escapeMarkup(option.label)}</span>
@@ -335,7 +364,7 @@ function renderQuestion({ autoplay = true } = {}) {
 
 async function startAttempt(participantId) {
   try {
-    const response = await apiRequest(`/questionnaire-participants/${encodeURIComponent(participantId)}/attempts`, {
+    const response = await runnerRequest(`/questionnaire-participants/${encodeURIComponent(participantId)}/attempts`, {
       method: 'POST',
       body: '{}',
     });
@@ -387,7 +416,7 @@ function queueSave(questionNumber, value) {
   runnerSaveStatus.textContent = 'Guardando…';
   state.savingQuestion = questionNumber;
   const operation = state.savePromise
-    .then(() => apiRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/answers`, {
+    .then(() => runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/answers`, {
       method: 'PUT',
       body: JSON.stringify({ questionNumber, value }),
     }))
@@ -422,6 +451,7 @@ async function saveCurrentAnswer() {
   const question = state.definition.questions[state.currentIndex];
   const value = selectedValue();
   if (!value) {
+    if (question.required === false) return true;
     runnerSaveStatus.textContent = 'Elige una respuesta para continuar';
     questionForm.querySelector('input[name="answer"]')?.focus();
     return false;
@@ -457,7 +487,7 @@ function showCompletion(data) {
 }
 
 async function sendAttempt() {
-  return apiRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/submit`, {
+  return runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/submit`, {
     method: 'POST',
     body: '{}',
   });
@@ -480,7 +510,7 @@ async function submitCurrentQuestion(event) {
   }
 
   const firstMissing = state.definition.questions.findIndex(
-    (question) => !state.answers.has(question.number),
+    (question) => question.required !== false && !state.answers.has(question.number),
   );
   if (firstMissing >= 0) {
     state.currentIndex = firstMissing;
@@ -514,9 +544,11 @@ async function openFinishDialog() {
     finishDialogSummary.textContent = missingCount === 0
       ? `Has respondido las ${totalQuestions} preguntas.`
       : `Has respondido ${answeredCount} de ${totalQuestions} preguntas. Faltan ${missingCount}.`;
-    finishDialogNote.hidden = missingCount === 0;
+    finishDialogNote.hidden = answeredCount > 0 && state.definition.questions.every(
+      (q) => q.required === false || state.answers.has(q.number),
+    );
     confirmFinishButton.textContent = missingCount === 0
-      ? 'Enviar cuestionario'
+      ? 'Enviar proceso de evaluación'
       : 'Enviar respuestas y terminar';
     finishDialog.showModal();
   } finally {
@@ -577,7 +609,7 @@ async function requestHelp() {
   }
 
   try {
-    await apiRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/help`, {
+    await runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/help`, {
       method: 'POST',
       body: '{}',
     });
@@ -596,7 +628,8 @@ async function requestHelp() {
       'reassuring',
       true,
     );
-  } catch (_error) {
+  } catch (error) {
+    if (classroomMode && [401, 403].includes(error.status)) return handleError(error);
     helpViewMark.textContent = 'i';
     helpViewEyebrow.textContent = 'Seguimos contigo';
     helpViewMessage.textContent = 'No has hecho nada mal. Acércate al profesional que está contigo para que pueda escucharte.';
@@ -618,6 +651,7 @@ async function requestHelp() {
 
 async function initialize() {
   await sessionReady;
+  if (classroomMode) return initializeClassroom();
 
   const role = String(getTokenRole() || '').toUpperCase();
   if (!getToken()) {
@@ -647,6 +681,46 @@ async function initialize() {
   } finally {
     if (getToken()) setBodyReady();
   }
+}
+
+async function initializeClassroom() {
+  document.querySelectorAll('.questionnaire-page-hero nav,.questionnaire-page-hero .account-trigger,#student-gate a').forEach((el) => el.remove());
+  const brand = document.querySelector('.questionnaire-page-hero .app-brand-lockup');
+  brand?.removeAttribute('href');
+  brand?.removeAttribute('aria-label');
+  const next = document.getElementById('completion-primary-action');
+  next.href = '/aula.html';
+  next.textContent = 'Continuar';
+  setBodyReady({ immediate:true });
+  if (new URLSearchParams(location.search).has('finalizada')) {
+    showGate('La sesión ha finalizado en este dispositivo. Avisa al profesional.');
+    return;
+  }
+  let reading = false;
+  let initialized = false;
+  async function refresh() {
+    if (reading) return;
+    reading = true;
+    try {
+      const { data } = await apiRequest('/aula/estado');
+      const previous = currentAssignment()?.id;
+      state.assignments = data.assignments;
+      if (data.state === 'WAITING') showGate('El profesional abrirá la evaluación en unos momentos.');
+      else if (data.state === 'HELP') showOnly(helpView);
+      else if (data.state === 'FINISHED') {
+        if (completionView.hidden) showCompletion({message:'Tus respuestas ya están guardadas.'});
+        next.hidden = true;
+      } else if (!initialized || !studentGate.hidden || (state.attempt && !data.assignments.some((p) => p.id === state.attempt.participantId) && !runnerView.hidden)
+        || (!assignmentView.hidden && previous !== currentAssignment()?.id)) renderAssignments();
+      initialized = true;
+    } catch (error) {
+      if (!handleError(error) && !initialized) showGate(getApiErrorMessage(error));
+    } finally { reading = false; }
+  }
+  await refresh();
+  setInterval(() => { if (!document.hidden) refresh(); },4000);
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
+  window.addEventListener('pageshow',(event) => { if (event.persisted) location.reload(); });
 }
 
 assignmentList?.addEventListener('click', (event) => {

@@ -170,7 +170,8 @@ async function refreshSession() {
   }
 }
 
-const sessionReady = refreshSession().finally(() => {
+const classroomPage = ['/aula.html','/preparar-tableta.html'].includes(location.pathname);
+const sessionReady = (classroomPage ? Promise.resolve(null) : refreshSession()).finally(() => {
   window.UnicornioAppLoading.setSessionReady(Boolean(currentSessionUser));
 });
 
@@ -198,7 +199,7 @@ async function apiRequest(path, options = {}) {
   if (UNSAFE_METHODS.has(method)) {
     // El login puede permanecer abierto mientras el servidor local se reinicia.
     // En ese caso la pestaña conserva un token ligado a la sesión anterior.
-    headers['X-CSRF-Token'] = await getCsrfToken({ force: path === '/auth/login' });
+    headers['X-CSRF-Token'] = await getCsrfToken({ force: path === '/auth/login' || path === '/aula/preparar' });
   }
 
   const requestDetail = { path, method, companionSilent: Boolean(companionSilent) };

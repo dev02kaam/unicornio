@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seguimiento trimestral | Proyecto Unicornio</title>
+  <link rel="icon" href="/assets/companions/favicon-64.png">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/cosmos.css">
+  <link rel="stylesheet" href="/css/evaluation-design.css">
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/quarterly-reports.js" defer></script>
+</head>
+<body data-native-selects>
+  <div class="design-shell">
+    <a class="skip-link" href="#report">Saltar al informe</a>
+    <header class="design-header"><a href="/dashboard.html"><img src="/assets/brand/logo_proyecto_unicornio_horizontal_limpio.png" alt="Proyecto Unicornio, inicio"></a></header>
+    <nav id="design-navigation" class="dashboard-links" aria-label="Navegación principal"></nav>
+    <main id="report" class="design-card" tabindex="-1">
+      <h1>Seguimiento trimestral</h1>
+      <div id="report-filters" class="design-fields" hidden>
+        <label>Curso académico<select id="report-year"></select></label>
+        <label>Ámbito territorial<select id="report-scope"></select></label>
+      </div>
+      <p id="report-status" role="status">Cargando el informe…</p>
+      <div id="report-content" hidden>
+        <p id="report-method" class="design-meta"></p>
+        <div id="report-tables"></div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

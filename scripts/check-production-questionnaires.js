@@ -62,12 +62,17 @@ async function main() {
       users.forEach((user) => identities.set(user.legacy_id || user.public_id, user));
     }
     await refreshIdentities();
+    app.use(require('express-session')({ secret:'isolated-test-session-secret',resave:false,saveUninitialized:false }));
     app.use((req, _res, next) => {
       const actor = identities.get(req.get('X-Test-Actor'));
-      req.session = { userId: actor?.id, sessionVersion: actor?.session_version };
+      if (actor) Object.assign(req.session,{userId:actor.id,sessionVersion:actor.session_version});
       next();
     });
     app.use('/api/users', require('../server/routes/users.routes').usersRouter);
+    app.use('/api/territory', require('../server/routes/territory.routes').territoryRouter);
+    const { staffTabletsRouter,classroomRouter } = require('../server/routes/classroom-tablets.routes');
+    app.use('/api/tabletas',staffTabletsRouter);
+    app.use('/api/aula',classroomRouter);
     app.use('/api', require('../server/routes/consents.routes').consentsRouter);
     app.use('/api', require('../server/routes/questionnaires.routes').questionnairesRouter);
     app.use(require('../server/middlewares/error.middleware').errorMiddleware);
@@ -137,6 +142,235 @@ async function main() {
       professional: newUsers.PROFESSIONAL.public_id, student: newUsers.STUDENT.public_id,
       family: newUsers.FAMILY.public_id, group: newGroup.public_id,
     });
+    const designer = '/evaluation-design';
+    await call('3', 'get', designer + '/workspace', undefined, 403);
+    const workspace = await call('6', 'get', designer + '/workspace');
+    const questionBody = {
+      revision: 0, text: 'Durante los dos últimos meses, he disfrutado de las actividades.',
+      category: 'Participación', ageMin: 9, ageMax: 18, audio: null,
+      options: [{ value: 'YES', label: 'Sí', points: 4, alert: 'ORANGE' }, { value: 'NO', label: 'No', points: 0, alert: null }],
+    };
+    const question = await call('6', 'post', designer + '/questions', questionBody, 201);
+    assert.equal(question.stage, 'BOTH');
+    const categoryPath = designer + '/categories';
+    const category = await call('6', 'post', categoryPath, { name: 'Convivencia de prueba' }, 201);
+    await call('6', 'post', categoryPath, { name: ' convivencia  de PRUEBA ' }, 409);
+    await call('3', 'put', categoryPath + '/' + category.id, { archived: true }, 403);
+    const secondary = await call('11', 'post', designer + '/questions',
+      { ...questionBody, categoryId: category.id, stage: 'SECONDARY' }, 201);
+    assert.equal(secondary.category, category.name);
+    await call('6', 'put', categoryPath + '/' + category.id, { archived: true });
+    await call('11', 'post', designer + '/questions', { ...questionBody, categoryId: category.id, stage: 'SECONDARY' }, 400);
+    await call('11', 'put', designer + '/questions/' + secondary.id,
+      { ...questionBody, revision: 1, categoryId: category.id, stage: 'PRIMARY' });
+    const shared = await call('11', 'get', designer + '/workspace');
+    assert.ok(shared.categories.find((c) => c.id === category.id).archived);
+    assert.equal(shared.questions.find((q) => q.id === secondary.id && q.revision === 1).stage, 'SECONDARY');
+    await call('6', 'put', categoryPath + '/' + category.id, { archived: false });
+    const general = workspace.questions.find((q) => q.id === 'GEN_SEC_CTX_001');
+    assert.equal(workspace.questions.filter((q) => q.kind === 'GENERAL').length, 70);
+    const draftBody = { revision: 0, title: 'Proceso trimestral', academicYearId: workspace.years[0].id,
+      term: 1, items: [{ id: question.id, revision: 1 }, { id: general.id, revision: general.revision }] };
+    const draft = await call('6', 'post', designer + '/processes', draftBody, 201);
+    const processPath = designer + '/processes/' + draft.id;
+    const primaryRef = { id: 'GEN_PRI_CTX_001', revision: 1 };
+    const secondaryRef = { id: 'GEN_SEC_HAB_001', revision: 1 };
+    await call('6', 'post', designer + '/processes', { ...draftBody, items: [primaryRef, secondaryRef] }, 400);
+    await call('6', 'put', processPath, { ...draftBody, revision: 1, items: [secondaryRef, primaryRef] }, 400);
+    // An older draft can contain mixed stages. Recheck at publication, then allow its owner to repair it.
+    const legacy = await call('6', 'post', designer + '/processes', { ...draftBody, items: [primaryRef] }, 201);
+    await setup.query('update unicornio_evaluation_processes set items=$1 where id=$2',
+      [JSON.stringify([primaryRef, secondaryRef]), legacy.id]);
+    await call('6', 'post', designer + '/processes/' + legacy.id + '/publish', { revision: 1, approved: true }, 400);
+    await call('6', 'put', designer + '/processes/' + legacy.id, { ...draftBody, revision: 1, items: [secondaryRef] });
+    await call('11', 'post', processPath + '/publish', { revision: 1, approved: true }, 404);
+    await call('6', 'post', processPath + '/publish', { revision: 1, approved: false }, 400);
+    const edits = await Promise.all([1, 2].map(() => request(app).put('/api' + designer + '/questions/' + question.id)
+      .set('X-Test-Actor', '6').send({ ...questionBody, revision: 1, options: questionBody.options.map((o) => ({ ...o, points: 12 })) })));
+    assert.deepEqual(edits.map((r) => r.status).sort(), [200, 409]);
+    await call('6', 'post', processPath + '/publish', { revision: 1, approved: true });
+    await call('6', 'put', processPath, { ...draftBody, revision: 2 }, 409);
+    const campaign = (await call('6', 'post', '/questionnaire-campaigns', { groupId: group,
+      questionnaireVersionIds: ['process-' + draft.id], title: draft.title }, 201)).campaign;
+    const campaignPath = '/questionnaire-campaigns/' + campaign.id;
+    const participant = (await call('6', 'get', campaignPath + '/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
+    await call('5', 'post', '/consents/' + participant.consentId + '/accept', {});
+    await call('6', 'post', campaignPath + '/open', {});
+    const started = await call('3', 'post', '/questionnaire-participants/' + participant.id + '/attempts', {}, 201);
+    assert.equal(started.definition.questions[0].revision, 1);
+    assert.deepEqual(started.definition.questions[0].options[0], { value: 'YES', label: 'Sí' });
+    assert.deepEqual(started.definition.questions[1].voices, general.voices);
+    for (const id of Object.values(general.voices)) {
+      await request(app).get('/api' + designer + '/audio/' + id).set('X-Test-Actor', '3')
+        .set('Range', 'bytes=0-31').expect(206).expect('Content-Length', '32');
+    }
+    const outsideProcess = workspace.questions.find((q) => q.id === 'GEN_SEC_CTX_002');
+    await call('3', 'get', designer + '/audio/' + outsideProcess.voices.sol, undefined, 404);
+    const attemptPath = '/questionnaire-attempts/' + started.attempt.id;
+    await call('3', 'put', attemptPath + '/answers', { questionNumber: 1, value: 'OFTEN' }, 400);
+    await call('3', 'put', attemptPath + '/answers', { questionNumber: 1, value: 'YES' });
+    await call('3', 'post', attemptPath + '/submit', {});
+    const report = (await call('6', 'get', campaignPath + '/results/' + identities.get('3').public_id)).result.results[0];
+    assert.equal(report.totalScore, 4);
+    assert.equal(report.band, null);
+    const reportApi = designer + '/reports';
+    await call('3','get',reportApi + '/options',undefined,403);
+    const reportOptions = await call('6','get',reportApi + '/options');
+    const quarterlyPath = reportApi + '/quarterly?year=' + reportOptions.years[0].key;
+    await call('6','get',quarterlyPath + '&studentId=3',undefined,400);
+    await call('6','get',quarterlyPath + '&scope=group:unknown',undefined,404);
+    assert.equal((await call('6','get',quarterlyPath)).questions.length,0);
+    await call('6','post',campaignPath + '/close',{});
+    const summary = await call('6','get',quarterlyPath);
+    assert.deepEqual(summary.questions.find((q) => q.kind==='SCORE').terms[0], { status:'PROTECTED' });
+    assert.deepEqual(summary.questions.find((q) => q.kind==='CHOICE').terms[0], { status:'EMPTY' });
+    const activeAlert = (await call('6','get',campaignPath + '/alerts')).alerts.find((a) => a.canViewQuarterly);
+    const personalPath = reportApi + '/alerts/' + activeAlert.id;
+    await call('11','get',personalPath,undefined,404);
+    // The active alert allows comparison with the same student's authorized history,
+    // even when a different term did not trigger an alert.
+    const secondTerm = await call('6','post',designer + '/processes', { ...draftBody, term:2, items:[...draftBody.items].reverse() },201);
+    await call('6','post',designer + '/processes/' + secondTerm.id + '/publish',{revision:1,approved:true});
+    const secondCampaign = (await call('6','post','/questionnaire-campaigns',{groupId:group,
+      questionnaireVersionIds:['process-' + secondTerm.id],title:'Segundo trimestre'},201)).campaign;
+    const secondPath = '/questionnaire-campaigns/' + secondCampaign.id;
+    const secondParticipant = (await call('6','get',secondPath+'/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
+    await call('5','post','/consents/'+secondParticipant.consentId+'/accept',{});
+    await call('6','post',secondPath+'/open',{});
+    const secondAttempt = (await call('3','post','/questionnaire-participants/'+secondParticipant.id+'/attempts',{},201)).attempt.id;
+    await call('3','put','/questionnaire-attempts/'+secondAttempt+'/answers',{questionNumber:2,value:'NO'});
+    await call('3','post','/questionnaire-attempts/'+secondAttempt+'/submit',{});
+    await call('6','post',secondPath+'/close',{});
+    const detail = await call('6','get',personalPath);
+    assert.deepEqual(detail.processes[0].terms[0], { status:'AVAILABLE', count:1, mean:4 });
+    assert.deepEqual(detail.processes[0].terms[1], { status:'AVAILABLE', count:1, mean:0 });
+    assert.equal(detail.questions.find((q) => q.kind==='SCORE').terms[1].label,'No');
+    assert.equal(detail.questions.find((q) => q.kind==='SCORE').terms[0].mean,4);
+    assert.equal((await setup.query("select count(*)::int as n from unicornio_questionnaire_audit_logs where action='QUARTERLY_REPORT_VIEWED' and entity_id=$1", [activeAlert.id])).rows[0].n,1);
+    await call('6','post','/questionnaire-alerts/'+activeAlert.id+'/resolve',{note:'Revisión finalizada.'});
+    await call('6','get',personalPath,undefined,404);
+    // Moves are tested through the same HTTP and non-owner database role as the other flows.
+    const tree = await call('1', 'get', '/territory');
+    const sourceCenter = tree.find((c) => c.groups.some((g) => g.id === group));
+    const targetCenter = tree.find((c) => c.id !== sourceCenter.id);
+    const targetGroup = (await call('11', 'get', '/territory'))[0].groups[0].id;
+    const learnerPath = '/territory/students/' + identities.get('3').public_id;
+    const rosterPath = '/territory/groups/' + group + '/students';
+    await setup.query(`insert into unicornio_consents
+      (student_user_id,family_user_id,center_id,legal_version_id,requested_by_user_id,status)
+      values ($1,$2,$3,$4,$5,'REVOKED')`,
+    [identities.get('3').id, identities.get('5').id, centerId, legal.id, identities.get('4').id]);
+    for (const actor of ['1','2','4','6']) {
+      const entries = await call(actor, 'get', rosterPath);
+      const pupil = entries.find((r) => r.id === identities.get('3').public_id);
+      assert.deepEqual(Object.keys(pupil).sort(), ['id','permissions']);
+      assert.equal(pupil.permissions.general, 'REVOKED');
+      assert.ok(pupil.permissions.campaigns.ACCEPTED >= 1);
+    }
+    assert.ok(!Object.hasOwn(await call('1', 'get', learnerPath), 'name'));
+    assert.equal(sourceCenter.groups.find((g) => g.id === group).stage, 'PRIMARIA');
+    await call('11', 'get', rosterPath, undefined, 404);
+    await call('2', 'get', '/territory/groups/' + newGroup.public_id + '/students', undefined, 404);
+    await call('3', 'get', rosterPath, undefined, 403);
+    assert.deepEqual((await call('6', 'get', '/territory')).flatMap((c) => c.groups.map((g) => g.id)), [group]);
+    assert.deepEqual(sourceCenter.path.map((part) => part.name), ['España', 'Comunidad de Madrid', 'Madrid', 'Madrid']);
+    await call('3', 'get', '/territory', undefined, 403);
+    await call('9', 'get', learnerPath, undefined, 404);
+    await call('6', 'get', learnerPath, undefined, 403);
+    const newLocation = { country: 'España', region: 'Otra región', province: 'Otra provincia', city: 'Madrid' };
+    const editLocation = '/territory/centers/' + targetCenter.id + '/location';
+    await call('9', 'put', editLocation, newLocation, 403);
+    await call('1', 'put', editLocation, newLocation);
+    assert.notEqual((await call('11', 'get', '/territory'))[0].path[3].key, sourceCenter.path[3].key);
+    const beforeMove = await call('6', 'get', quarterlyPath + '&scope=group:' + group);
+    for (const part of sourceCenter.path) {
+      assert.ok(reportOptions.scopes.some((scope) => scope.key === part.key));
+      assert.deepEqual((await call('6', 'get', quarterlyPath + '&scope=' + part.key)).questions, beforeMove.questions);
+    }
+    const today = (await setup.query("select (now() at time zone 'Europe/Madrid')::date::text as today")).rows[0].today;
+    const ongoing = (await call('6', 'post', '/questionnaire-campaigns', { groupId: group,
+      questionnaireVersionIds: ['process-' + draft.id], title: 'Campaña en curso durante el traslado' }, 201)).campaign;
+    const ongoingPath = '/questionnaire-campaigns/' + ongoing.id;
+    const ongoingParticipant = (await call('6', 'get', ongoingPath + '/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
+    await call('5', 'post', '/consents/' + ongoingParticipant.consentId + '/accept', {});
+    await call('6', 'post', ongoingPath + '/open', {});
+    const tabletPlan = '/tabletas/sesiones/' + ongoing.id;
+    await call('11','get',tabletPlan,undefined,404);
+    await call('2','get',tabletPlan,undefined,403);
+    assert.ok((await call('6','get','/tabletas/grupos/' + group + '/sesiones')).some((s) => s.id === ongoing.id));
+    const tabletStudent = identities.get('3').public_id;
+    const tabletA = request.agent(app);
+    const tabletB = request.agent(app);
+    const device = async (agent,method,path,body,status = 200) => {
+      const response = await agent[method]('/api/aula/' + path).send(body);
+      assert.equal(response.status,status,method + ' ' + path + ' ' + JSON.stringify(response.body));
+      return response.body.data;
+    };
+    const firstCode = (await device(tabletA,'post','preparar',{})).code;
+    const nextCode = (await device(tabletB,'post','preparar',{})).code;
+    const bind = {studentId:tabletStudent,revision:null,number:4,code:firstCode};
+    await call('6','put',tabletPlan + '/asignacion',bind);
+    const state = await device(tabletA,'get','estado');
+    assert.equal(state.state,'READY');
+    assert.ok(!JSON.stringify(state).includes(tabletStudent));
+    await device(tabletA,'post','questionnaire-participants/' + participant.id + '/attempts',{},403);
+    const tabletStart = 'questionnaire-participants/' + ongoingParticipant.id + '/attempts';
+    const attemptOnTablet = (await device(tabletA,'post',tabletStart,{},201)).attempt.id;
+    const tabletAnswers = 'questionnaire-attempts/' + attemptOnTablet + '/answers';
+    await device(tabletA,'put',tabletAnswers,{questionNumber:1,value:'YES'});
+    await tabletA.get('/api/aula/audio/' + general.voices.sol).set('Range','bytes=0-31').expect(206);
+    await tabletA.get('/api/users/' + tabletStudent).expect(401);
+    const row = (await call('6','get',tabletPlan)).students.find((s) => s.studentId === tabletStudent);
+    await call('6','put',tabletPlan + '/asignacion',{...bind,number:9,code:nextCode},409);
+    await call('6','put',tabletPlan + '/asignacion',{...bind,revision:row.revision,number:9,code:nextCode});
+    await device(tabletA,'get','estado',undefined,403);
+    await device(tabletA,'put',tabletAnswers,{questionNumber:1,value:'NO'},403);
+    const resumedOnTablet = await device(tabletB,'post',tabletStart,{},201);
+    assert.equal(resumedOnTablet.attempt.id,attemptOnTablet);
+    assert.deepEqual(resumedOnTablet.answers,[{questionNumber:1,value:'YES'}]);
+    const tabletHistory = (await call('6','get',tabletPlan)).history;
+    assert.deepEqual(tabletHistory.map((h) => h.number),[9,4]);
+    assert.ok(tabletHistory[1].endedAt);
+    const renumber = {studentId:tabletStudent,revision:tabletHistory[0].id,number:12};
+    await call('6','put',tabletPlan + '/asignacion',{...renumber,code:nextCode},409);
+    assert.equal((await device(tabletB,'post',tabletStart,{},201)).attempt.id,attemptOnTablet);
+    await call('6','put',tabletPlan + '/asignacion',renumber);
+    assert.equal((await device(tabletB,'post',tabletStart,{},201)).attempt.id,attemptOnTablet);
+    assert.deepEqual((await call('6','get',tabletPlan)).history.map((a) => a.number),[12,9,4]);
+    const ongoingAttempt = (await call('3', 'post', '/questionnaire-participants/' + ongoingParticipant.id + '/attempts', {}, 201)).attempt.id;
+    const transfer = { originCenter: sourceCenter.id, originGroup: group, centerId: targetCenter.id, groupId: targetGroup,
+      revision: null, requestId: randomUUID(), date: today };
+    await call('4', 'post', learnerPath + '/transfers', transfer, 404);
+    await call('1', 'post', learnerPath + '/transfers', { ...transfer, groupId: group }, 404);
+    await call('1', 'post', learnerPath + '/transfers', transfer, 201);
+    await call('1', 'post', learnerPath + '/transfers', transfer, 201);
+    await call('1', 'post', learnerPath + '/transfers', { ...transfer, requestId: randomUUID() }, 409);
+    const moved = await call('9', 'get', learnerPath);
+    await device(tabletB,'get','estado',undefined,403);
+    assert.ok(!(await call('6', 'get', rosterPath)).some((r) => r.id === moved.id));
+    const destinationRoster = await call('11', 'get', '/territory/groups/' + targetGroup + '/students');
+    assert.deepEqual(destinationRoster.find((r) => r.id === moved.id).permissions, { general: 'UNRECORDED', campaigns: {} });
+    assert.equal(moved.groupId, targetGroup);
+    assert.equal(moved.history.length, 1);
+    assert.equal(moved.history[0].date, today);
+    assert.equal(moved.history[0].scheduled, false);
+    await call('4', 'get', learnerPath, undefined, 404);
+    await call('11', 'get', campaignPath + '/results/' + moved.id, undefined, 404);
+    await call('11', 'get', '/consents/' + participant.consentId, undefined, 404);
+    await call('3', 'post', '/questionnaire-participants/' + participant.id + '/attempts', {}, 404);
+    await call('3', 'put', '/questionnaire-attempts/' + ongoingAttempt + '/answers', { questionNumber: 1, value: 'YES' }, 403);
+    await call('3', 'get', designer + '/audio/' + general.voices.sol, undefined, 404);
+    assert.ok(!(await call('3', 'get', '/me/questionnaire-assignments')).assignments.some((a) => a.campaignId === ongoing.id));
+    assert.deepEqual((await call('6', 'get', quarterlyPath + '&scope=group:' + group)).questions, beforeMove.questions);
+    assert.equal((await call('6', 'get', campaignPath + '/results/' + moved.id)).result.results[0].totalScore, 4);
+    const future = (await setup.query("select ((now() at time zone 'Europe/Madrid')::date+3)::text as date")).rows[0].date;
+    await call('1', 'post', learnerPath + '/transfers', { originCenter: targetCenter.id, originGroup: targetGroup,
+      centerId: sourceCenter.id, groupId: group, requestId: randomUUID(), revision: moved.revision, date: future }, 201);
+    const scheduled = await call('1', 'get', learnerPath);
+    assert.equal(scheduled.history[0].scheduled, true);
+    assert.equal(scheduled.groupId, targetGroup);
+    assert.ok(!(await call('4', 'get', '/territory/groups/' + group + '/students')).some((s) => s.id === moved.id));
+    assert.ok((await call('9', 'get', '/territory/groups/' + targetGroup + '/students')).some((s) => s.id === moved.id));
     assert.deepEqual((await setup.query('select name,data from unicornio_collections order by name')).rows, initialCollections);
     assert.deepEqual(database.state.users, []);
     console.log('Production questionnaire flow passed with public UUIDs, legacy data, encryption and a non-owner RLS role.');

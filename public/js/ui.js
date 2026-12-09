@@ -151,6 +151,7 @@ window.escapeHtml = escapeHtml;
 
 // Iconos compartidos: mantienen la interfaz reconocible sin depender de una librería externa.
 const appIconPaths = {
+  territory: '<path d="m3 5.5 6-2.5 6 2.5 6-2.5v15.5l-6 2.5-6-2.5-6 2.5zM9 3v15.5M15 5.5V21"/>',
   users: '<circle cx="12" cy="7" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
   school: '<path d="m3 10 9-6 9 6v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10Z"/><path d="M9 21v-6h6v6M7 11h.01M12 11h.01M17 11h.01"/>',
   groups: '<circle cx="12" cy="7" r="3"/><circle cx="5" cy="10" r="2"/><circle cx="19" cy="10" r="2"/><path d="M6 21v-1a6 6 0 0 1 12 0v1M2 21v-1a4 4 0 0 1 3-3.87M22 21v-1a4 4 0 0 0-3-3.87"/>',
@@ -171,6 +172,8 @@ const appIconPaths = {
   check: '<path d="m5 12 4 4L19 6"/>',
   family: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z"/>',
   questionnaire: '<path d="M7 3h10a2 2 0 0 1 2 2v16H5V5a2 2 0 0 1 2-2Z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  bank: '<rect x="7" y="3" width="13" height="14" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10M10 8h7M10 12h4"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
   notifications: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/>',
   sparkle: '<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>',
   warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 17h.01" stroke-width="2.8"/>',
@@ -184,6 +187,7 @@ function getAppIcon(name, extraClass = '') {
 
 function getAppIconName(value = '') {
   const label = String(value).toLocaleLowerCase('es');
+  if (label.includes('territorio')) return 'territory';
   if (label.includes('usuario') || label.includes('contacto') || label.includes('profesor')) return 'users';
   if (label.includes('centro') || label.includes('escuela') || label.includes('instituto')) return 'school';
   if (label.includes('grupo')) return 'groups';
@@ -191,7 +195,7 @@ function getAppIconName(value = '') {
   if (label.includes('legal') || label.includes('versi')) return 'legal';
   if (label.includes('hijo') || label.includes('alumno') || label.includes('estudiante')) return 'child';
   if (label.includes('familia')) return 'family';
-  if (label.includes('cuestionario') || label.includes('piloto')) return 'questionnaire';
+  if (label.includes('evaluación') || label.includes('piloto')) return 'questionnaire';
   if (label.includes('notificaci') || label.includes('aviso')) return 'notifications';
   if (label.includes('perfil') || label.includes('cuenta')) return 'profile';
   if (label.includes('dashboard') || label.includes('inicio')) return 'dashboard';
@@ -253,31 +257,30 @@ refreshAppIcons();
 const roleNavigationItems = {
   ADMIN: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
+    { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
     { label: 'Usuarios', href: '/users.html', icon: 'users' },
-    { label: 'Centros', href: '/centers.html', icon: 'school' },
-    { label: 'Grupos', href: '/groups.html', icon: 'groups' },
-    { label: 'Cuestionarios', href: '/questionnaires.html', icon: 'questionnaire' },
+    { label: 'Procesos de evaluación', href: '/questionnaires.html', icon: 'questionnaire' },
     { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
     { label: 'Texto legal', href: '/legal.html', icon: 'legal' },
   ],
   SCHOOL: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
-    { label: 'Mi centro', href: '/centers.html', icon: 'school' },
-    { label: 'Grupos', href: '/groups.html', icon: 'groups' },
-    { label: 'Cuestionarios', href: '/questionnaires.html', icon: 'questionnaire' },
+    { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
+    { label: 'Procesos de evaluación', href: '/questionnaires.html', icon: 'questionnaire' },
     { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
   ],
   TEACHER: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
-    { label: 'Mi centro', href: '/centers.html', icon: 'school' },
-    { label: 'Grupos', href: '/groups.html', icon: 'groups' },
+    { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
     { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
   ],
   PROFESSIONAL: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
-    { label: 'Mi centro', href: '/centers.html', icon: 'school' },
-    { label: 'Grupos', href: '/groups.html', icon: 'groups' },
-    { label: 'Cuestionarios', href: '/questionnaires.html', icon: 'questionnaire' },
+    { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
+    { label: 'Banco de preguntas', href: '/banco-de-preguntas.html', icon: 'bank' },
+    { label: 'Procesos', href: '/procesos.html', icon: 'questionnaire' },
+    { label: 'Seguimiento trimestral', href: '/seguimiento-trimestral.html', icon: 'columns' },
+    { label: 'Campañas', href: '/questionnaires.html', icon: 'calendar' },
     { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
     { label: 'Notificaciones', href: '/notifications.html', icon: 'notifications' },
   ],
@@ -289,7 +292,7 @@ const roleNavigationItems = {
   ],
   STUDENT: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
-    { label: 'Cuestionarios', href: '/questionnaire.html', icon: 'questionnaire' },
+    { label: 'Procesos de evaluación', href: '/questionnaire.html', icon: 'questionnaire' },
     { label: 'Mi perfil', href: '/child.html', icon: 'profile' },
     { label: 'Mi grupo', href: '/groups.html', icon: 'groups' },
     { label: 'Mis permisos', href: '/consents.html', icon: 'consent' },
@@ -597,7 +600,7 @@ function setCustomSelectOpen(instance, shouldOpen, { focusOption = false } = {})
 }
 
 function enhanceSelect(select) {
-  if (!(select instanceof HTMLSelectElement) || select.multiple || customSelectInstances.has(select)) {
+  if (!(select instanceof HTMLSelectElement) || select.multiple || select.closest('[data-native-selects]') || customSelectInstances.has(select)) {
     return;
   }
 

@@ -27,7 +27,7 @@ const campaignCreateBodySchema = z.object({
 }).strict();
 const answerBodySchema = z.object({
   questionNumber: z.number().int().min(1).max(100),
-  value: z.enum(['NEVER', 'SOMETIMES', 'OFTEN', 'ALWAYS']),
+  value: z.string().regex(/^[A-Z][A-Z0-9_]{0,31}$/),
 }).strict();
 const alertResolutionBodySchema = z.object({
   note: z.string().trim().min(1).max(2000),

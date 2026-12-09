@@ -9,7 +9,6 @@ const {
   findUserById,
 } = require('./users.service');
 const {
-  hasCenterAccess,
   findCenterById,
 } = require('../utils/organization.helpers');
 const {
@@ -470,29 +469,7 @@ function createConsentRequest(data, currentUser, { allowProfessionalCampaign = f
 }
 
 function getAccessibleConsentsForUser(currentUser) {
-  const consents = getConsentCollection();
-  if (!currentUser) {
-    return [];
-  }
-
-  if (String(currentUser.role || '').toUpperCase() === 'ADMIN') {
-    return consents;
-  }
-
-  if (String(currentUser.role || '').toUpperCase() === 'FAMILY') {
-    return consents.filter((consent) => consent.familyUserId === currentUser.id);
-  }
-
-  if (String(currentUser.role || '').toUpperCase() === 'STUDENT') {
-    return consents.filter((consent) => consent.studentId === currentUser.id);
-  }
-
-  const accessibleCenterId = String(currentUser.schoolId || '').trim();
-  if (!accessibleCenterId) {
-    return [];
-  }
-
-  return consents.filter((consent) => consent.centerId === accessibleCenterId || hasCenterAccess(currentUser, consent.centerId));
+  return getConsentCollection().filter((consent) => canViewConsent(currentUser, consent));
 }
 
 function filterConsents(consents, filters = {}) {
@@ -753,7 +730,7 @@ function hasValidConsent(studentId) {
   }
 
   const familyUser = findFamilyForStudent(student.id);
-  const studentConsents = getConsentCollection().filter((consent) => consent.studentId === student.id);
+  const studentConsents = getConsentCollection().filter((consent) => consent.studentId === student.id && consent.centerId === student.schoolId);
   if (!familyUser || studentConsents.length === 0) {
     return { hasValidConsent: false, reason: 'NO_CONSENT_FOUND' };
   }
@@ -829,7 +806,7 @@ function getConsentStatusValue(studentId, currentUser, { audit = true } = {}) {
 
   const familyUser = findFamilyForStudent(student.id);
   const activeLegalTextVersion = getActiveLegalTextVersion();
-  const consents = getConsentCollection()
+  const consents = getAccessibleConsentsForUser(currentUser)
     .filter((consent) => consent.studentId === student.id)
     .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   const latestConsent = consents[0] || null;

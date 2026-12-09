@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mi cuestionario | Proyecto Unicornio</title>
+    <title>Mi proceso de evaluación | Proyecto Unicornio</title>
     <meta name="theme-color" content="#0F1833" />
     <link rel="icon" type="image/png" sizes="64x64" href="/assets/companions/favicon-64.png" />
     <link rel="apple-touch-icon" href="/assets/companions/favicon-192.png" />
@@ -39,11 +39,11 @@
         </a>
         <div class="hero-copy">
           <span id="student-session-label" class="badge">Mi espacio</span>
-          <h1>Cuestionarios</h1>
+          <h1>Procesos de evaluación</h1>
           <p id="student-page-subtitle" class="dashboard-subtitle">Responde con calma, una pregunta cada vez. Tus respuestas se guardan y puedes pedir ayuda en cualquier momento.</p>
           <nav class="action-row dashboard-links icon-navigation" aria-label="Navegación del alumno">
             <a class="button secondary" href="/dashboard.html">Inicio</a>
-            <a class="button secondary" aria-current="page" href="/questionnaire.html">Cuestionarios</a>
+            <a class="button secondary" aria-current="page" href="/questionnaire.html">Procesos de evaluación</a>
             <button id="student-logout-button" class="button secondary compact-button" type="button">Salir</button>
           </nav>
         </div>
@@ -59,19 +59,19 @@
 
       <section id="student-gate" class="pilot-gate card" hidden>
         <span class="eyebrow">Acceso protegido</span>
-        <h1>El cuestionario no está disponible</h1>
+        <h1>El proceso de evaluación no está disponible</h1>
         <p id="student-gate-message">Tu profesional te avisará cuando la sesión esté preparada.</p>
         <a class="button secondary" href="/dashboard.html">Volver a mi espacio</a>
       </section>
 
       <section id="assignment-view" class="assignment-view card" hidden>
         <header id="assignment-intro" class="student-intro">
-          <span class="eyebrow">Tu cuestionario</span>
+          <span class="eyebrow">Tu proceso de evaluación</span>
           <h1>Tu espacio para responder</h1>
           <p>Solo verás una pregunta cada vez. Tus respuestas se guardan al avanzar y puedes pedir ayuda en cualquier momento.</p>
         </header>
         <div id="assignment-list" class="assignment-list"></div>
-        <p id="assignment-empty" class="empty-copy" hidden>Ahora no tienes ningún cuestionario pendiente.</p>
+        <p id="assignment-empty" class="empty-copy" hidden>Ahora no tienes ningún proceso de evaluación pendiente.</p>
       </section>
 
       <section id="runner-view" class="runner-view card" hidden>
@@ -84,7 +84,7 @@
             id="runner-progressbar"
             class="runner-progressbar"
             role="progressbar"
-            aria-label="Progreso del cuestionario"
+            aria-label="Progreso del proceso de evaluación"
             aria-valuemin="0"
             aria-valuemax="20"
             aria-valuenow="0"
@@ -103,9 +103,9 @@
               </p>
             </div>
           </div>
-          <nav id="question-index" class="question-index" aria-label="Preguntas del cuestionario"></nav>
+          <nav id="question-index" class="question-index" aria-label="Preguntas del proceso de evaluación"></nav>
           <div class="question-index-panel__footer">
-            <button id="finish-questionnaire-button" class="button secondary finish-questionnaire-button" type="button">Terminar cuestionario</button>
+            <button id="finish-questionnaire-button" class="button secondary finish-questionnaire-button" type="button">Terminar proceso de evaluación</button>
           </div>
         </section>
 
@@ -217,7 +217,7 @@
     <dialog id="finish-dialog" class="pilot-dialog finish-dialog" aria-labelledby="finish-dialog-title">
       <div class="dialog-heading">
         <div>
-          <span class="eyebrow">Terminar cuestionario</span>
+          <span class="eyebrow">Terminar proceso de evaluación</span>
           <h2 id="finish-dialog-title">¿Quieres enviar lo que llevas?</h2>
         </div>
         <button class="icon-action" type="button" data-close-dialog aria-label="Cerrar">×</button>
@@ -243,7 +243,7 @@
       <div id="help-dialog-status" class="inline-status" role="status" aria-live="polite"></div>
       <div class="action-row">
         <button id="confirm-help-button" class="button primary support-confirm-button" type="button">Pedir ayuda</button>
-        <button class="button secondary" type="button" data-close-dialog>Seguir con el cuestionario</button>
+        <button class="button secondary" type="button" data-close-dialog>Seguir con el proceso de evaluación</button>
       </div>
     </dialog>
   </body>

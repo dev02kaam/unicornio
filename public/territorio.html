@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Territorio | Proyecto Unicornio</title>
+  <link rel="icon" href="/assets/companions/favicon-64.png">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/cosmos.css">
+  <link rel="stylesheet" href="/css/evaluation-design.css">
+  <link rel="stylesheet" href="/css/territory.css">
+  <script src="/js/api.js" defer></script>
+  <script src="/js/ui.js" defer></script>
+  <script src="/js/territory-tablets.js" defer></script>
+  <script src="/js/territory.js" defer></script>
+</head>
+<body data-native-selects>
+  <div class="design-shell">
+    <a class="skip-link" href="#territory">Saltar al contenido</a>
+    <header class="design-header"><a href="/dashboard.html"><img src="/assets/brand/logo_proyecto_unicornio_horizontal_limpio.png" alt="Proyecto Unicornio, inicio"></a></header>
+    <nav id="design-navigation" class="dashboard-links" aria-label="Navegación principal"></nav>
+    <main id="territory" class="design-card" tabindex="-1">
+      <a id="back-tree" href="/territorio.html" hidden>Volver al territorio</a>
+      <h1 id="page-title">Territorio</h1>
+      <p id="territory-status" role="status">Cargando…</p>
+      <div id="tree"></div>
+      <section id="placement" hidden>
+        <p id="current-placement"></p>
+        <h2>Historial de traslados</h2>
+        <ol id="history"></ol>
+        <p id="no-history">Todavía no hay traslados registrados.</p>
+        <h2>Registrar traslado</h2>
+        <form id="transfer-form">
+          <div class="design-fields">
+            <label>Centro de destino<select id="destination-center" required></select></label>
+            <label>Grupo de destino<select id="destination-group" required></select></label>
+            <label>Fecha del traslado<input id="effective-date" type="date" required></label>
+          </div>
+          <button class="button primary" type="submit">Registrar traslado</button>
+        </form>
+      </section>
+    </main>
+  </div>
+  <dialog id="tablet-dialog" class="design-dialog tablet-dialog" aria-labelledby="tablet-title">
+    <header class="design-row"><h2 id="tablet-title">Asignación de tabletas</h2>
+      <button id="close-tablets" type="button" class="button secondary">Cerrar</button></header>
+    <label>Sesión de evaluación<select id="tablet-session"></select></label>
+    <p id="tablet-notice" role="status"></p>
+    <div id="tablet-content"></div>
+  </dialog>
+  <dialog id="location-dialog" class="design-dialog" aria-labelledby="location-title">
+    <h2 id="location-title">Ubicación del centro</h2>
+    <form id="location-form">
+      <label>País<input name="country" maxlength="120"></label>
+      <label>Comunidad autónoma o región<input name="region" maxlength="120"></label>
+      <label>Provincia<input name="province" maxlength="120"></label>
+      <label>Municipio o ciudad<input name="city" maxlength="120"></label>
+      <p id="location-status" role="status"></p>
+      <div class="design-actions"><button class="button primary" type="submit">Guardar ubicación</button>
+        <button id="cancel-location" class="button secondary" type="button">Cancelar</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
