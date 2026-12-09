@@ -20,6 +20,32 @@ def login(browser, email):
     return page
 
 
+def check_tree_actions(page):
+    tree = page.locator("#tree")
+    expand = page.get_by_role("button", name="Desplegar todo")
+    collapse = page.get_by_role("button", name="Contraer todo")
+    expect(expand).to_be_visible()
+    if collapse.is_enabled():
+        collapse.click()
+    expect(collapse).to_be_disabled()
+    tree.locator("summary").first.click()
+    expect(collapse).to_be_enabled()
+    expect(expand).to_be_enabled()
+    expand.focus()
+    page.keyboard.press("Enter")
+    expect(tree.locator("details:not([open])")).to_have_count(0)
+    expect(expand).to_be_disabled()
+    expect(tree.get_by_role("table", name="Alumnado y permisos").first).to_be_visible()
+    tree.locator("summary").first.click()
+    expect(expand).to_be_enabled()
+    expect(collapse).to_be_enabled()
+    collapse.focus()
+    page.keyboard.press("Space")
+    expect(tree.locator("details[open]")).to_have_count(0)
+    expect(tree.get_by_role("table")).to_have_count(0)
+    expect(collapse).to_be_disabled()
+
+
 def run(browser):
     output = Path("test-results/territory")
     output.mkdir(parents=True, exist_ok=True)
@@ -30,6 +56,7 @@ def run(browser):
     expect(navigation.locator(".app-icon--territory")).to_have_count(1)
     expect(navigation.get_by_role("link", name="Mi centro")).to_have_count(0)
     expect(navigation.get_by_role("link", name="Grupos", exact=True)).to_have_count(0)
+    check_tree_actions(page)
     for email in ["profesor@unicornio.local", "profesional@unicornio.local"]:
         staff = login(browser, email)
         roster = staff.get_by_role("table", name="Alumnado y permisos")
@@ -53,6 +80,7 @@ def run(browser):
     page.screenshot(path=output / "01-territorio.png")
     link.click()
     expect(page.locator("#placement")).to_be_visible()
+    expect(page.get_by_role("group", name="Controles del árbol de territorio")).to_have_count(0)
     expect(page.get_by_role("heading", level=1)).to_have_text("Alumno · ID 3")
     initial = page.locator("#current-placement").inner_text()
     page.locator("#destination-group").select_option("group-2")

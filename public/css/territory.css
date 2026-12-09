@@ -1,3 +1,4 @@
+#tree-actions { margin-block: 1rem; }
 #tree details { border-left: 2px solid var(--border); padding-left: clamp(.45rem, 1.8vw, 1.4rem); margin: .35rem 0; }
 #tree summary { cursor: pointer; padding: .5rem .15rem; overflow-wrap: anywhere; }
 #tree .tree-level { color: var(--muted); font-size: .85rem; margin-right: .4rem; }

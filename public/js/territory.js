@@ -2,6 +2,9 @@
 'use strict';
 
 const byId = (id) => document.getElementById(id);
+const tree = byId('tree');
+const expandTree = byId('expand-tree');
+const collapseTree = byId('collapse-tree');
 const query = new URLSearchParams(location.search);
 const studentId = query.get('alumno');
 const endpoint = '/territory';
@@ -110,17 +113,29 @@ function addRoster(container, group, open) {
   item.open = open;
 }
 
+function updateTreeActions() {
+  expandTree.setAttribute('aria-disabled', String(!tree.querySelector('details:not([open])')));
+  collapseTree.setAttribute('aria-disabled', String(!tree.querySelector('details[open]')));
+}
+
+function setBranchesOpen(open) {
+  for (const branch of tree.querySelectorAll(open ? 'details:not([open])' : 'details[open]')) branch.open = open;
+}
+
+expandTree.onclick = () => setBranchesOpen(true);
+collapseTree.onclick = () => setBranchesOpen(false);
+new MutationObserver(updateTreeActions).observe(tree, { subtree: true, attributes: true, attributeFilter: ['open'] });
+
 function renderTree(focusCenter, focusGroup) {
-  const root = byId('tree');
-  root.replaceChildren();
+  tree.replaceChildren();
   const paths = new Map();
   if (getTokenRole() === 'ADMIN') {
     const link = node('a', 'Administrar centros');
     link.href = '/centers.html?gestion=1';
-    root.append(link);
+    tree.append(link);
   }
   for (const center of centers) {
-    let parent = root;
+    let parent = tree;
     const expand = center.id === focusCenter || center.groups.some((g) => g.id === focusGroup)
       || (centers.length === 1 && !focusCenter && !focusGroup);
     for (const part of center.path) {
@@ -149,7 +164,9 @@ function renderTree(focusCenter, focusGroup) {
     }
     if (!center.groups.length) item.append(node('p', 'Sin grupos activos.'));
   }
-  if (!centers.length) root.append(node('p', 'No tienes centros ni grupos asignados.'));
+  if (!centers.length) tree.append(node('p', 'No tienes centros ni grupos asignados.'));
+  byId('tree-actions').hidden = !centers.length;
+  updateTreeActions();
 }
 
 function renderGroups() {
