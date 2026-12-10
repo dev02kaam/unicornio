@@ -1,0 +1,11 @@
+#enroll-nav { display:flex; flex-wrap:wrap; gap:.5rem; margin-block:1rem 1.5rem; }
+#enroll-work { display:grid; gap:1.25rem; margin-top:1rem; }
+#enroll-work > section { min-width:0; }
+#enroll-work .design-actions, #preview-file, #manual, #permission-form { margin-top:.85rem; }
+#manual summary { cursor:pointer; padding-block:.5rem; }
+#enroll-work :is(input, select) { margin-top:.35rem; }
+#enroll-work :is(#batch-status,#permission-status):empty { display:none; }
+#rows { padding:0; list-style:none; max-height:20rem; overflow:auto; }
+#rows li { padding:.65rem .25rem; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+#rows small { display:block; margin-top:.25rem; }
+#permission-form > .button { margin-top:.5rem; }

@@ -243,6 +243,7 @@ function mapCampaignRow(row) {
     groupId: row.group_id,
     createdByUserId: row.created_by_user_id,
     legalTextVersionId: row.legal_text_version_id,
+    externalPermissions: row.external_permissions,
     title: row.title,
     status: row.status,
     plannedFor: row.planned_for,
@@ -449,9 +450,6 @@ async function createCampaign(data, currentUser) {
   if (!title || Number.isNaN(plannedFor.getTime())) {
     throw new AppError('Indica un título y una fecha válidos.', 400, null, 'BAD_REQUEST');
   }
-  if (!getActiveLegalTextVersion()) {
-    throw new AppError('No existe una versión legal activa.', 409, null, 'NO_ACTIVE_LEGAL_TEXT');
-  }
   const hasActiveStudents = getGroupUsers(group.id).some(
     (entry) => entry.user?.isActive && String(entry.user.role || '').toUpperCase() === 'STUDENT',
   );
@@ -568,7 +566,7 @@ async function requestCampaignConsents(campaignId, currentUser) {
   }
 
   const legalTextVersion = getActiveLegalTextVersion();
-  if (!legalTextVersion) {
+  if (!campaign.externalPermissions && !legalTextVersion) {
     throw new AppError('No existe una versión legal activa.', 409, null, 'NO_ACTIVE_LEGAL_TEXT');
   }
 
@@ -580,6 +578,9 @@ async function requestCampaignConsents(campaignId, currentUser) {
   }
 
   const participantRows = [];
+  const permissions = new Map((await database.query(
+    'select student_id,status from unicornio_evaluation_permissions where center_id=$1', [campaign.centerId],
+  )).rows.map((entry) => [entry.student_id, entry.status]));
   for (const student of groupStudents) {
     const selections = campaign.familyKeys.map((familyKey) => ({
       familyKey,
@@ -600,7 +601,8 @@ async function requestCampaignConsents(campaignId, currentUser) {
       centerId: campaign.centerId,
       campaignId: campaign.id,
     }, currentUser, { allowProfessionalCampaign: true });
-    const consent = family && hasEligibleQuestionnaire
+    const external = campaign.externalPermissions || permissions.has(student.id);
+    const consent = !external && family && hasEligibleQuestionnaire
       ? (env.appProfile === 'production' ? await mutateProductionConsent(requestConsent) : requestConsent())
       : null;
 
@@ -619,6 +621,8 @@ async function requestCampaignConsents(campaignId, currentUser) {
       if (!definition) {
         row.status = 'INELIGIBLE';
         row.ineligibleReason = age === null ? 'MISSING_BIRTH_DATE' : 'AGE_OUT_OF_RANGE';
+      } else if (external) {
+        row.status = permissions.get(student.id) === 'ACCEPTED' ? 'AVAILABLE' : 'AWAITING_CONSENT';
       } else if (!family) {
         row.status = 'INELIGIBLE';
         row.ineligibleReason = 'NO_LINKED_FAMILY';
@@ -632,7 +636,16 @@ async function requestCampaignConsents(campaignId, currentUser) {
   await database.flush();
   const now = nowIso();
   await database.transaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtext('enrollment'))");
     for (const participant of participantRows) {
+      if (participant.questionnaireVersionId) {
+        const permission = (await client.query('select status from unicornio_evaluation_permissions where student_id=$1 and center_id=$2',
+          [participant.studentId,campaign.centerId])).rows[0];
+        if (campaign.externalPermissions || permission) {
+          participant.status = permission?.status === 'ACCEPTED' ? 'AVAILABLE' : permission?.status === 'REVOKED' ? 'CANCELLED' : 'AWAITING_CONSENT';
+          participant.ineligibleReason = null;
+        }
+      }
       await client.query(
         `insert into unicornio_questionnaire_participants (
           id, campaign_id, family_key, student_id, family_user_id, consent_id,
@@ -674,7 +687,7 @@ async function requestCampaignConsents(campaignId, currentUser) {
       `update unicornio_questionnaire_campaigns
        set legal_text_version_id = $2, status = $3, updated_at = $4
        where id = $1`,
-      [campaign.id, legalTextVersion.id, hasAvailable ? 'READY' : 'CONSENT_PENDING', now],
+      [campaign.id, legalTextVersion?.id || null, hasAvailable ? 'READY' : 'CONSENT_PENDING', now],
     );
   });
 
@@ -706,7 +719,9 @@ async function syncParticipantFromConsent(consent) {
        else $2
      end,
      updated_at = now()
-     where campaign_id = $1 and student_id = $3`,
+     where campaign_id = $1 and student_id = $3 and exists (select 1 from unicornio_questionnaire_campaigns c
+       where c.id=$1 and not c.external_permissions and not exists (select 1 from unicornio_evaluation_permissions e
+         where e.student_id=$3 and e.center_id=c.center_id))`,
     [consent.campaignId, status, consent.studentId],
   );
 
@@ -728,16 +743,18 @@ async function syncParticipantFromConsent(consent) {
 }
 
 async function refreshParticipantEligibilityAtSession(campaign, atDate) {
-  const participants = await database.query(
-    `select p.id, p.family_key, p.student_id, p.status, p.ineligible_reason,
-            c.status as consent_status
-     from unicornio_questionnaire_participants p
-     left join unicornio_consent_records c on c.id = p.consent_id
-     where p.campaign_id = $1`,
-    [campaign.id],
-  );
-
   await database.transaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtext('enrollment'))");
+    const participants = await client.query(
+      `select p.id, p.family_key, p.student_id, p.status, p.ineligible_reason,
+              coalesce(e.status, case when not $3 then c.status end) as consent_status
+       from unicornio_questionnaire_participants p
+       left join unicornio_consent_records c on c.id = p.consent_id
+       left join unicornio_evaluation_permissions e on e.student_id=p.student_id and e.center_id=$2
+       where p.campaign_id = $1`,
+      [campaign.id,campaign.centerId,campaign.externalPermissions],
+    );
+
     for (const participant of participants.rows) {
       if (['SUBMITTED', 'HELP_REQUESTED'].includes(participant.status)) {
         continue;
@@ -912,14 +929,15 @@ async function getCampaignMonitor(campaignId, currentUser) {
   await assertScopedCampaignAccess(campaign, currentUser);
 
   const participantsResult = await database.query(
-    `select p.*, c.status as consent_status,
+    `select p.*, coalesce(e.status,case when $3 then 'PENDING' else c.status end) as consent_status,
             v.short_title, v.age_min, v.age_max
      from unicornio_questionnaire_participants p
      left join unicornio_consent_records c on c.id = p.consent_id
+     left join unicornio_evaluation_permissions e on e.student_id=p.student_id and e.center_id=$2
      left join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
      where p.campaign_id = $1
      order by p.created_at`,
-    [campaign.id],
+    [campaign.id,campaign.centerId,campaign.externalPermissions],
   );
   const participants = participantsResult.rows.map((row) => {
     const student = findUserById(row.student_id);
@@ -1006,6 +1024,17 @@ async function getAttemptForStudent(attemptId, currentUser, executor = database)
   return attempt;
 }
 
+async function checkParticipation(client, participantId) {
+  const { rows: [participant] } = await client.query(`select p.student_id,c.center_id,c.external_permissions
+    from unicornio_questionnaire_participants p join unicornio_questionnaire_campaigns c on c.id=p.campaign_id
+    where p.id=$1 for share of p`, [participantId]);
+  const {rows:[permission]} = await client.query('select status from unicornio_evaluation_permissions where student_id=$1 and center_id=$2',
+    [participant.student_id, participant.center_id]);
+  if ((participant.external_permissions || permission) && permission?.status !== 'ACCEPTED') {
+    throw new AppError('El alumno no tiene autorización vigente para esta evaluación.',403);
+  }
+}
+
 async function startAttempt(participantId, currentUser) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, 'STUDENT');
@@ -1026,6 +1055,7 @@ async function startAttempt(participantId, currentUser) {
     if (participant.campaign_status !== 'LIVE') {
       throw new AppError('La sesión todavía no está abierta.', 409, null, 'CAMPAIGN_NOT_LIVE');
     }
+    await checkParticipation(client,participantId);
     if (participant.live_expires_at && new Date(participant.live_expires_at) <= new Date()) {
       throw new AppError('La sesión ha finalizado.', 409, null, 'CAMPAIGN_EXPIRED');
     }
@@ -1223,6 +1253,7 @@ async function saveAnswer(attemptId, data, currentUser) {
     answerAad(attempt.id, questionNumber, attempt.campaign_id, attempt.student_id),
   );
   await database.questionnaireTransaction(async (client) => {
+    await checkParticipation(client,attempt.participant_id);
     await client.query(
       `insert into unicornio_questionnaire_answers (
         id, attempt_id, question_number, encrypted_payload, encryption_key_version, answered_at
@@ -1326,6 +1357,7 @@ async function submitAttempt(attemptId, currentUser) {
     completion: evaluation.completion,
   }, resultAad(attempt.id, attempt.campaign_id, attempt.student_id));
   await database.questionnaireTransaction(async (client) => {
+    await checkParticipation(client,attempt.participant_id);
     await client.query(
       `insert into unicornio_questionnaire_results (
         id, attempt_id, total_score, band_key, encrypted_payload, encryption_key_version,
@@ -1418,6 +1450,7 @@ async function requestHelp(attemptId, currentUser) {
 
   const now = nowIso();
   await database.questionnaireTransaction(async (client) => {
+    await checkParticipation(client,attempt.participant_id);
     await client.query(
       `update unicornio_questionnaire_attempts
        set status = 'HELP_REQUESTED', help_requested_at = $2, updated_at = $2 where id = $1`,

@@ -1,5 +1,5 @@
 const { database } = require('../config/database');
-const { sanitizeUser } = require('../models/user.model');
+const { sanitizeUser, familyStudentIds } = require('../models/user.model');
 
 function getCollection(name) {
   return database.getCollection(name) || [];
@@ -41,7 +41,7 @@ function findFamilyForStudent(studentId) {
   return getCollection('users').find((item) => (
     item.isActive
     && String(item.role || '').toUpperCase() === 'FAMILY'
-    && String(item.linkedStudentId || '') === String(studentId)
+    && familyStudentIds(item).includes(String(studentId))
   )) || null;
 }
 
@@ -141,8 +141,8 @@ function hasCenterAccess(user, centerId) {
     return true;
   }
 
-  if (String(user?.role || '').toUpperCase() === 'FAMILY' && user.linkedStudentId) {
-    return findPrimaryCenterIdForUser(user.linkedStudentId) === String(centerId);
+  if (String(user?.role || '').toUpperCase() === 'FAMILY') {
+    return familyStudentIds(user).some((id) => findPrimaryCenterIdForUser(id) === String(centerId));
   }
 
   return false;
@@ -173,8 +173,8 @@ function hasGroupAccess(user, groupId) {
     return false;
   }
 
-  if (role === 'FAMILY' && user.linkedStudentId) {
-    return findPrimaryGroupIdForUser(user.linkedStudentId) === group.id;
+  if (role === 'FAMILY') {
+    return familyStudentIds(user).some((id) => findPrimaryGroupIdForUser(id) === group.id);
   }
 
   return hasCenterAccess(user, group.centerId);
@@ -263,18 +263,13 @@ function getDashboardContextForUser(user) {
   const role = String(user.role || '').toUpperCase();
 
   if (role === 'FAMILY') {
-    const linkedStudent = user.linkedStudentId ? findUserById(user.linkedStudentId) : null;
-    const centerId = linkedStudent ? findPrimaryCenterIdForUser(linkedStudent.id) || linkedStudent.schoolId : null;
-    const groupId = linkedStudent ? findPrimaryGroupIdForUser(linkedStudent.id) || linkedStudent.groupId : null;
-    const teacher = groupId ? findPrimaryTeacherForGroup(groupId) : null;
-
-    return {
-      type: 'FAMILY',
-      linkedStudent: buildUserSummary(linkedStudent),
-      center: centerId ? findCenterById(centerId) : null,
-      group: groupId ? findGroupById(groupId) : null,
-      teacher: buildUserSummary(teacher),
-    };
+    const children = familyStudentIds(user).map(findUserById).filter((u) => u?.role === 'STUDENT' && u.isActive).map((child) => {
+      const centerId = findPrimaryCenterIdForUser(child.id) || child.schoolId;
+      const groupId = findPrimaryGroupIdForUser(child.id) || child.groupId;
+      return { linkedStudent:buildUserSummary(child), center:findCenterById(centerId), group:findGroupById(groupId),
+        teacher:groupId ? buildUserSummary(findPrimaryTeacherForGroup(groupId)) : null };
+    });
+    return { type:'FAMILY', children, linkedStudent:null, center:null, group:null, teacher:null, ...children[0] };
   }
 
   if (role === 'STUDENT') {

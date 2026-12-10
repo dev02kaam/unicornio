@@ -188,7 +188,9 @@ def run(browser):
     family = sign_in(browser, "familia@unicornio.local")
     assert family.request.get(audio_url).status == 403
     family.goto(origin + "/consents.html")
-    request(family, "/consents/" + participant["consentId"] + "/accept", "POST", {})
+    record = next(s for s in request(page, "/enrollment/groups/group-1") if s["id"] == participant["student"]["id"])
+    request(page, "/enrollment/permission", "PUT", {"groupId":"group-1","studentId":record["id"],"revision":record["revision"],
+        "status":"ACCEPTED","date":"2025-01-15","evidence":"Permiso de evaluación de prueba"})
     request(page, campaign_path + "/open", "POST", {})
     student = sign_in(browser, "alumno@unicornio.local")
     assert student.request.get(audio_url).status == 404

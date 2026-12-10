@@ -3,9 +3,9 @@ function sanitizeUser(user, { includePreferences = false } = {}) {
     return null;
   }
 
-  const { passwordHash, unicornGender, ...publicUser } = user;
+  const { passwordHash, unicornGender, linkedStudentIds, ...publicUser } = user;
   return includePreferences
-    ? { ...publicUser, unicornGender: unicornGender ?? null }
+    ? { ...publicUser, ...(linkedStudentIds ? { linkedStudentIds } : {}), unicornGender: unicornGender ?? null }
     : publicUser;
 }
 
@@ -28,4 +28,8 @@ function createUserModel(input) {
   };
 }
 
-module.exports = { sanitizeUser, createUserModel };
+function familyStudentIds(user) {
+  return [...new Set([user?.linkedStudentId, ...(user?.linkedStudentIds || [])].filter(Boolean))];
+}
+
+module.exports = { sanitizeUser, createUserModel, familyStudentIds };

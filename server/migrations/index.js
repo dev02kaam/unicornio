@@ -35,6 +35,8 @@ const migrations = [
   require('./017-territory-and-student-transfers'),
   require('./018-territory-consent-status'),
   require('./019-classroom-tablets'),
+  require('./020-enrollment'),
+  require('./021-external-permission-source'),
 ];
 
 const expectedMigrationIds = Object.freeze(migrations.map((migration) => migration.id));

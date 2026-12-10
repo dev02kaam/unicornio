@@ -211,6 +211,7 @@ function renderDashboardQuickActions(role) {
     );
   } else if (normalizedRole === 'PROFESSIONAL') {
     actions.push(
+      { label: 'Usuarios', href: '/altas.html', icon: 'users' },
       { label: 'Territorio', href: '/territorio.html', icon: 'territory' },
       { label: 'Banco de preguntas', href: '/banco-de-preguntas.html', icon: 'bank' },
       { label: 'Procesos', href: '/procesos.html', icon: 'questionnaire' },

@@ -70,6 +70,7 @@ async function main() {
     });
     app.use('/api/users', require('../server/routes/users.routes').usersRouter);
     app.use('/api/territory', require('../server/routes/territory.routes').territoryRouter);
+    app.use('/api/enrollment', require('../server/routes/enrollment.routes').enrollmentRouter);
     const { staffTabletsRouter,classroomRouter } = require('../server/routes/classroom-tablets.routes');
     app.use('/api/tabletas',staffTabletsRouter);
     app.use('/api/aula',classroomRouter);
@@ -117,6 +118,8 @@ async function main() {
       await call('11', 'get', `/questionnaire-campaigns/${campaignId}/results/${identities.get(student).public_id}`, undefined, 404);
     }
     const group = (await setup.query("select public_id from unicornio_groups where legacy_id='group-1'")).rows[0].public_id;
+    // Reconstruct two historical campaigns with the pre-import permission model.
+    await setup.query('alter table unicornio_questionnaire_campaigns alter column external_permissions set default false');
     await exercise({ professional: '6', student: '3', family: '5', group });
     // Accounts provisioned after migration have no legacy ID. Their new
     // campaigns must also populate UUID foreign keys required by RLS.
@@ -143,6 +146,7 @@ async function main() {
       family: newUsers.FAMILY.public_id, group: newGroup.public_id,
     });
     const designer = '/evaluation-design';
+    await setup.query('alter table unicornio_questionnaire_campaigns alter column external_permissions set default true');
     await call('3', 'get', designer + '/workspace', undefined, 403);
     const workspace = await call('6', 'get', designer + '/workspace');
     const questionBody = {
@@ -194,7 +198,11 @@ async function main() {
       questionnaireVersionIds: ['process-' + draft.id], title: draft.title }, 201)).campaign;
     const campaignPath = '/questionnaire-campaigns/' + campaign.id;
     const participant = (await call('6', 'get', campaignPath + '/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
-    await call('5', 'post', '/consents/' + participant.consentId + '/accept', {});
+    assert.equal(participant.consentId,null);
+    const permit = {groupId:group,studentId:identities.get('3').public_id,status:'ACCEPTED',date:'2025-01-15',evidence:'Documento de prueba A',revision:null};
+    await call('11','put','/enrollment/permission',permit,404);
+    await call('5','put','/enrollment/permission',permit,403);
+    await call('6','put','/enrollment/permission',permit);
     await call('6', 'post', campaignPath + '/open', {});
     const started = await call('3', 'post', '/questionnaire-participants/' + participant.id + '/attempts', {}, 201);
     assert.equal(started.definition.questions[0].revision, 1);
@@ -235,7 +243,7 @@ async function main() {
       questionnaireVersionIds:['process-' + secondTerm.id],title:'Segundo trimestre'},201)).campaign;
     const secondPath = '/questionnaire-campaigns/' + secondCampaign.id;
     const secondParticipant = (await call('6','get',secondPath+'/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
-    await call('5','post','/consents/'+secondParticipant.consentId+'/accept',{});
+    assert.equal(secondParticipant.consentStatus,'ACCEPTED');
     await call('6','post',secondPath+'/open',{});
     const secondAttempt = (await call('3','post','/questionnaire-participants/'+secondParticipant.id+'/attempts',{},201)).attempt.id;
     await call('3','put','/questionnaire-attempts/'+secondAttempt+'/answers',{questionNumber:2,value:'NO'});
@@ -263,7 +271,8 @@ async function main() {
     for (const actor of ['1','2','4','6']) {
       const entries = await call(actor, 'get', rosterPath);
       const pupil = entries.find((r) => r.id === identities.get('3').public_id);
-      assert.deepEqual(Object.keys(pupil).sort(), ['id','permissions']);
+      assert.deepEqual(Object.keys(pupil).sort(), ['evaluationPermission','id','permissions']);
+      assert.equal(pupil.evaluationPermission,'ACCEPTED');
       assert.equal(pupil.permissions.general, 'REVOKED');
       assert.ok(pupil.permissions.campaigns.ACCEPTED >= 1);
     }
@@ -292,7 +301,7 @@ async function main() {
       questionnaireVersionIds: ['process-' + draft.id], title: 'Campaña en curso durante el traslado' }, 201)).campaign;
     const ongoingPath = '/questionnaire-campaigns/' + ongoing.id;
     const ongoingParticipant = (await call('6', 'get', ongoingPath + '/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
-    await call('5', 'post', '/consents/' + ongoingParticipant.consentId + '/accept', {});
+    assert.equal(ongoingParticipant.consentStatus,'ACCEPTED');
     await call('6', 'post', ongoingPath + '/open', {});
     const tabletPlan = '/tabletas/sesiones/' + ongoing.id;
     await call('11','get',tabletPlan,undefined,404);
@@ -337,6 +346,14 @@ async function main() {
     await call('6','put',tabletPlan + '/asignacion',renumber);
     assert.equal((await device(tabletB,'post',tabletStart,{},201)).attempt.id,attemptOnTablet);
     assert.deepEqual((await call('6','get',tabletPlan)).history.map((a) => a.number),[12,9,4]);
+    const permissionPath = '/enrollment/permission';
+    const currentPermission = async () => (await call('6','get','/enrollment/groups/'+group)).find((p) => p.id===tabletStudent);
+    await call('6','put',permissionPath,{...permit,status:'REVOKED',date:'2025-02-01',evidence:'Retirada de prueba',revision:(await currentPermission()).revision});
+    await device(tabletB,'get','estado',undefined,403);
+    await call('3','put','/questionnaire-attempts/'+attemptOnTablet+'/answers',{questionNumber:1,value:'NO'},409);
+    await call('6','put',permissionPath,{...permit,date:'2025-03-01',evidence:'Nueva autorización de prueba',revision:(await currentPermission()).revision});
+    await device(tabletB,'get','estado',undefined,403);
+    await call('6','put',tabletPlan+'/asignacion',{...bind,number:12,code:(await device(tabletB,'post','preparar',{})).code});
     const ongoingAttempt = (await call('3', 'post', '/questionnaire-participants/' + ongoingParticipant.id + '/attempts', {}, 201)).attempt.id;
     const transfer = { originCenter: sourceCenter.id, originGroup: group, centerId: targetCenter.id, groupId: targetGroup,
       revision: null, requestId: randomUUID(), date: today };
@@ -356,7 +373,7 @@ async function main() {
     assert.equal(moved.history[0].scheduled, false);
     await call('4', 'get', learnerPath, undefined, 404);
     await call('11', 'get', campaignPath + '/results/' + moved.id, undefined, 404);
-    await call('11', 'get', '/consents/' + participant.consentId, undefined, 404);
+    assert.equal(destinationRoster.find((r) => r.id === moved.id).evaluationPermission,'PENDING');
     await call('3', 'post', '/questionnaire-participants/' + participant.id + '/attempts', {}, 404);
     await call('3', 'put', '/questionnaire-attempts/' + ongoingAttempt + '/answers', { questionNumber: 1, value: 'YES' }, 403);
     await call('3', 'get', designer + '/audio/' + general.voices.sol, undefined, 404);
@@ -369,6 +386,31 @@ async function main() {
     const scheduled = await call('1', 'get', learnerPath);
     assert.equal(scheduled.history[0].scheduled, true);
     assert.equal(scheduled.groupId, targetGroup);
+    const professionalColumns = (await call('6','get','/enrollment/options')).columns;
+    const adminColumns = (await call('1','get','/enrollment/options')).columns;
+    const baseRow = ['alumno-externo-1','Alumno de prueba','2013-04-04','tutor@example.test','Tutor de prueba','autorizado','2025-01-15','Papel A'];
+    const csv = (columns,items) => [columns,...items].map((r) => columns.map((_,i) => r[i] || '').join(';')).join('\n');
+    const batch = {groupId:group,csv:csv(professionalColumns,[baseRow,
+      [...baseRow.slice(0,3),'tutor2@example.test','Otra tutora',...baseRow.slice(5)],
+      ['alumno-externo-2','Segunda alumna','2014-06-07',...baseRow.slice(3,5),'','','']])};
+    await call('11','post','/enrollment/preview',batch,403);
+    await call('2','post','/enrollment/preview',batch,403);
+    const preview = await call('6','post','/enrollment/preview',batch);
+    assert.deepEqual(preview.counts,{student:2,family:2,link:3,permission:1});
+    assert.equal((await setup.query('select count(*)::int as n from unicornio_enrollment_references')).rows[0].n,0);
+    await call('6','post','/enrollment/confirm',{...batch,token:preview.token});
+    assert.deepEqual((await call('6','post','/enrollment/preview',batch)).counts,{});
+    assert.equal((await setup.query("select count(*)::int as n from unicornio_family_links l join unicornio_users f on l.family_user_id=f.id where f.email='tutor@example.test'")).rows[0].n,2);
+    const {rows:[imported]}=await setup.query("select student_id from unicornio_enrollment_references where reference='alumno-externo-1'");
+    const externalRow = (await call('6','get','/enrollment/groups/'+group)).find((p) => p.id===imported.student_id);
+    await call('6','put',permissionPath,{...permit,studentId:imported.student_id,status:'REVOKED',date:'2025-02-01',evidence:'Retirada',revision:externalRow.revision});
+    assert.equal((await call('6','post','/enrollment/preview',batch)).valid,false);
+    const pathFields = ['España','Aragón','Huesca','Jaca','TEST-JACA','Centro de prueba','2030-2031','1º A'];
+    const adminBatch = {groupId:null,csv:csv(adminColumns,[[...pathFields,'altas-test-3',...baseRow.slice(1,3),'','','','','']])};
+    const adminPreview=await call('1','post','/enrollment/preview',adminBatch);
+    assert.deepEqual(adminPreview.counts,{year:1,center:1,group:1,student:1});
+    await call('1','post','/enrollment/confirm',{...adminBatch,token:adminPreview.token});
+    assert.deepEqual((await call('1','post','/enrollment/preview',adminBatch)).counts,{});
     assert.ok(!(await call('4', 'get', '/territory/groups/' + group + '/students')).some((s) => s.id === moved.id));
     assert.ok((await call('9', 'get', '/territory/groups/' + targetGroup + '/students')).some((s) => s.id === moved.id));
     assert.deepEqual((await setup.query('select name,data from unicornio_collections order by name')).rows, initialCollections);

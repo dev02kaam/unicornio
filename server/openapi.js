@@ -18,6 +18,7 @@ const {
 const { ownProfileBodySchema } = require('./schemas/users.schemas');
 const { locationSchema, transferSchema } = require('./schemas/territory.schemas');
 const { assignmentSchema, releaseSchema } = require('./schemas/classroom-tablets.schemas');
+const enrollment = require('./schemas/enrollment.schemas');
 const { questionSchema, generalQuestionSchema, processSchema, publishSchema, categorySchema, categoryStatusSchema } = require('./schemas/evaluation-design.schemas');
 
 function jsonSchema(schema) {
@@ -38,6 +39,9 @@ function requestBody(schema, mediaType = 'application/json') {
 }
 
 const schemas = {
+  EnrollmentPreview: enrollment.batch,
+  EnrollmentConfirmation: enrollment.confirmation,
+  ExternalPermission: enrollment.permission,
   Login: loginBodySchema,
   Register: registerBodySchema,
   ChangePassword: changePasswordBodySchema,
@@ -79,6 +83,16 @@ const openApiDocument = Object.freeze({
     schemas: Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, jsonSchema(schema)])),
   },
   paths: {
+    '/enrollment/options': { get: { security: [{ cookieSession: [] }], responses: {200: {description:'Columnas de la plantilla y grupos autorizados'}} } },
+    '/enrollment/groups/{id}': { parameters:designId, get: {security:[{cookieSession:[]}],responses:{200:{description:'ID y autorización general del alumnado del grupo'}}} },
+    '/enrollment/groups/{id}/students/{student}/history': { parameters:[...designId,{name:'student',in:'path',required:true,schema:{type:'string'}}],
+      get:{security:[{cookieSession:[]}],responses:{200:{description:'Registro de autorizaciones y retiradas del alumno en este centro'}}} },
+    '/enrollment/preview': { post: { security:[{cookieSession:[],csrfToken:[]}],requestBody:requestBody('EnrollmentPreview','application/vnd.unicornio.enrollment+json'),
+      responses:{200:{description:'Cambios propuestos y errores por fila'}} } },
+    '/enrollment/confirm': { post: { security:[{cookieSession:[],csrfToken:[]}],requestBody:requestBody('EnrollmentConfirmation','application/vnd.unicornio.enrollment+json'),
+      responses:{200:{description:'Carga confirmada'},409:{description:'La vista previa ha cambiado'}} } },
+    '/enrollment/permission': { put: {security:[{cookieSession:[],csrfToken:[]}],requestBody:requestBody('ExternalPermission'),
+      responses:{200:{description:'Autorización externa registrada'},409:{description:'Estado o fecha en conflicto'}} } },
     '/tabletas/grupos/{id}/sesiones': { parameters: designId, get: { security: [{ cookieSession: [] }],
       responses: { 200: { description: 'Sesiones del profesional en el grupo' } } } },
     '/tabletas/sesiones/{id}': { parameters: designId, get: { security: [{ cookieSession: [] }],

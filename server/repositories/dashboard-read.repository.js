@@ -95,8 +95,9 @@ async function loadDashboardReadCollections(currentUser, executor = database) {
       .find((a) => a.userId === user.id && a.isActive)?.centerId || null;
     user.groupId = collections.userGroupAssignments
       .find((a) => a.userId === user.id && a.isActive)?.groupId || null;
-    user.linkedStudentId = collections.familyLinks
-      .find((link) => link.familyUserId === user.id)?.studentId || null;
+    if (user.role === 'FAMILY') user.linkedStudentIds = collections.familyLinks
+      .filter((link) => link.familyUserId === user.id).map((link) => link.studentId);
+    user.linkedStudentId = user.linkedStudentIds?.[0] || null;
   }
   const actor = collections.users.find((user) => user.id === currentUser.id) || currentUser;
   collections.consents.push(...collections.legacyConsents);

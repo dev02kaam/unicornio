@@ -52,7 +52,7 @@ async function listCampaignsController(req, res, next) {
 async function requestCampaignConsentsController(req, res, next) {
   try {
     const monitor = await requestCampaignConsents(req.params.campaignId, req.user);
-    return sendSuccess(res, monitor, 'Consentimientos solicitados.');
+    return sendSuccess(res, monitor, 'Permisos actualizados.');
   } catch (error) {
     return next(error);
   }

@@ -47,13 +47,13 @@ function rosterTable(learners) {
   table.className = 'territory-roster';
   table.append(node('caption', 'Alumnado y permisos'));
   const header = table.createTHead().insertRow();
-  for (const title of ['ID del alumno', 'Permiso general del centro', 'Permisos de campañas del grupo']) {
+  for (const title of ['ID del alumno', 'Autorización de evaluación', 'Permiso general del centro', 'Permisos de campañas del grupo']) {
     const th = node('th', title);
     th.scope = 'col';
     header.append(th);
   }
   const body = table.createTBody();
-  for (const { id, permissions } of learners) {
+  for (const { id, permissions, evaluationPermission } of learners) {
     const row = body.insertRow();
     const identifier = node('th');
     identifier.scope = 'row';
@@ -64,6 +64,7 @@ function rosterTable(learners) {
       identifier.append(link);
     } else identifier.textContent = id;
     row.append(identifier);
+    row.insertCell().textContent = { ACCEPTED:'Autorizado', REVOKED:'Revocado', PENDING:'Pendiente de verificar' }[evaluationPermission];
     row.insertCell().textContent = permissionLabels[permissions.general];
     row.insertCell().textContent = Object.entries(permissionLabels).filter(([status]) => permissions.campaigns[status])
       .map(([status, label]) => label + ' (' + permissions.campaigns[status] + ')').join(' · ') || 'Sin registrar';

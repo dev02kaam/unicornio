@@ -93,6 +93,7 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
   app.use('/api/auth', authRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/users', usersRouter);
+  app.use('/api/enrollment', require('./routes/enrollment.routes').enrollmentRouter);
   app.use('/api/territory', require('./routes/territory.routes').territoryRouter);
   app.use('/api/tabletas', staffTabletsRouter);
   app.use('/api/aula', classroomRouter);

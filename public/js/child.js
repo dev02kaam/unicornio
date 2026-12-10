@@ -304,7 +304,17 @@ async function loadProfile() {
     return null;
   }
 
-  const context = currentUser.context || {};
+  let context = currentUser.context || {};
+  if (role === 'FAMILY' && context.children?.length > 1) {
+    const children = context.children;
+    const selected = new URLSearchParams(location.search).get('alumno');
+    context = children.find((c) => c.linkedStudent.id === selected) || children[0];
+    const select = document.getElementById('family-child');
+    select.replaceChildren(...children.map((c) => new Option(c.linkedStudent.name,c.linkedStudent.id)));
+    select.value = context.linkedStudent.id;
+    document.getElementById('family-child-field').hidden = false;
+    select.onchange = () => { location.href = '/child.html?alumno=' + encodeURIComponent(select.value); };
+  }
   const targetStudent = role === 'FAMILY' ? context.linkedStudent : currentUser;
 
   if (!targetStudent) {

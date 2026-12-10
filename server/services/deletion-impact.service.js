@@ -1,4 +1,5 @@
 const { database } = require('../config/database');
+const { familyStudentIds } = require('../models/user.model');
 const { AppError } = require('../utils/errors');
 const {
   isAdmin,
@@ -40,7 +41,7 @@ function getUserImpact(userId, actor) {
   const groupAssignments = active(database.getCollection('userGroupAssignments') || [])
     .filter((assignment) => assignment.userId === user.id);
   const linkedFamilies = active(database.getCollection('users') || [])
-    .filter((candidate) => candidate.linkedStudentId === user.id);
+    .filter((candidate) => familyStudentIds(candidate).includes(user.id));
   const consents = database.getCollection('consents') || [];
   const relatedConsents = consents.filter((consent) => (
     consent.studentId === user.id || consent.familyUserId === user.id || consent.requestedByUserId === user.id

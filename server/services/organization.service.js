@@ -36,6 +36,8 @@ const {
   syncUserPlacementFromAssignments,
 } = require('../utils/organization.helpers');
 
+const { familyStudentIds } = require('../models/user.model');
+
 function normalizeText(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -841,9 +843,7 @@ function listCenterUsersForRequest(centerId, user) {
     return centerUsers.filter((entry) => entry.user.role !== 'STUDENT' || students.has(entry.user.id)).map(directoryMember);
   }
   if (role === 'FAMILY') {
-    return user.linkedStudentId
-      ? centerUsers.filter((entry) => entry.user.id === String(user.linkedStudentId))
-      : [];
+    return centerUsers.filter((entry) => familyStudentIds(user).includes(entry.user.id));
   }
   if (role === 'STUDENT') {
     return centerUsers.filter((entry) => entry.user.id === String(user.id));
@@ -861,9 +861,7 @@ function listGroupUsersForRequest(groupId, user) {
   const groupUsers = getGroupUsers(group.id);
   const role = String(user?.role || '').toUpperCase();
   if (role === 'FAMILY') {
-    return user.linkedStudentId
-      ? groupUsers.filter((entry) => entry.user.id === String(user.linkedStudentId))
-      : [];
+    return groupUsers.filter((entry) => familyStudentIds(user).includes(entry.user.id));
   }
   if (role === 'STUDENT') {
     return groupUsers.filter((entry) => entry.user.id === String(user.id));
@@ -876,7 +874,7 @@ function getAssignmentsForUserRequest(targetUserId, actorUser) {
   const targetUser = assertUserExists(targetUserId);
   const isLinkedFamily = (
     String(actorUser?.role || '').toUpperCase() === 'FAMILY'
-    && String(actorUser.linkedStudentId || '') === String(targetUser.id)
+    && familyStudentIds(actorUser).includes(targetUser.id)
   );
 
   if (!isAdmin(actorUser) && actorUser.id !== targetUser.id && !isLinkedFamily) {

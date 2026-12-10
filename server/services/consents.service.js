@@ -18,6 +18,7 @@ const {
 const {
   findStudentById,
   findFamilyForStudent,
+  familyHasStudent,
   canViewConsent,
   canManageConsentRequest,
   canFamilyActOnConsent,
@@ -351,7 +352,7 @@ function assertConsentCandidate(studentId, familyUserId, legalTextVersionId) {
     throw new AppError('La familia no es valida.', 404, null, 'NOT_FOUND');
   }
 
-  if (String(familyUser.linkedStudentId || '') !== student.id) {
+  if (!familyHasStudent(familyUser,student.id)) {
     throw new AppError('Este estudiante no esta vinculado a la cuenta familiar indicada.', 403, null, 'FORBIDDEN');
   }
 

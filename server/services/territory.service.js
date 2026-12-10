@@ -13,6 +13,7 @@ function run(action, { write = false, lockStudent } = {}) {
   if (env.appProfile === 'demo' && write) return database.demoOrganizationTransaction(action);
   return database.transaction(async (client) => {
     if (env.appProfile === 'demo') return action(client, database.state);
+    if (write) await client.query("select pg_advisory_xact_lock(hashtext('enrollment'))");
     if (lockStudent) await client.query('select id from unicornio_users where public_id::text=$1 for update', [lockStudent]);
     return action(client, await loadOrganizationCollections(client));
   });
@@ -85,7 +86,12 @@ function roster(actor, groupId) {
       ? await demoRosterConsents(client, state, group, new Set(students))
       : await loadRosterConsents(client, actor, group, students);
     const permissions = summarizeRosterPermissions(records, activeVersions);
-    return students.map((id) => ({ id, permissions: permissions.get(id) || { general: 'UNRECORDED', campaigns: {} } }));
+    const external = new Map((await client.query(`select student_id,status from unicornio_external_permissions
+      where center_id=$1 and student_id=any($2::text[])`, [group.centerId,students])).rows.map((r) => [r.student_id,r.status]));
+    return students.map((id) => {
+      const previous = permissions.get(id) || { general:'UNRECORDED', campaigns:{} };
+      return { id, permissions:previous, evaluationPermission:external.get(id) || 'PENDING' };
+    });
   });
 }
 

@@ -568,6 +568,10 @@ async function loadData() {
 async function loadProfile() {
   const response = await apiRequest('/auth/me');
   currentUser = response.data.user;
+  if (currentUser.role === 'PROFESSIONAL') {
+    window.location.replace('/altas.html');
+    return;
+  }
   if (String(currentUser.role || '').toUpperCase() !== 'ADMIN') {
     window.location.replace('/dashboard.html');
     return;

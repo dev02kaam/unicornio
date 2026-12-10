@@ -20,14 +20,15 @@ def prepare(browser):
 
 def run(browser):
     staff = login(browser, "profesional@unicornio.local")
-    family = login(browser, "familia@unicornio.local")
     catalog = api(staff, "/questionnaire-definitions")["definitions"]
     definition = next(v for v in catalog if v["familyKey"] == "depressive-mood" and v["ageMin"] <= 13 <= v["ageMax"])
     campaign = api(staff, "/questionnaire-campaigns", "POST", {"groupId": "group-1",
         "questionnaireVersionIds": [definition["id"]], "title": "Sesión de aula"})["campaign"]["id"]
     path = "/questionnaire-campaigns/" + campaign
     pupil = next(p for p in api(staff, path + "/monitor")["participants"] if p["student"]["id"] == "3")
-    api(family, "/consents/" + pupil["consentId"] + "/accept", "POST", {})
+    record = next(s for s in api(staff, "/enrollment/groups/group-1") if s["id"] == pupil["student"]["id"])
+    api(staff, "/enrollment/permission", "PUT", {"groupId":"group-1","studentId":record["id"],"revision":record["revision"],
+        "status":"ACCEPTED","date":"2025-01-15","evidence":"Permiso de aula de prueba"})
     staff.get_by_role("button", name="Asignar tabletas").click()
     staff.locator("#tablet-session").select_option(campaign)
     row = staff.locator(".tablet-row").filter(has_text="ID 3")

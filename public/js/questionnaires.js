@@ -258,7 +258,7 @@ function renderCampaignActions(campaign) {
   }
   const actions = [];
   if (['CONSENT_PENDING', 'READY'].includes(campaign.status)) {
-    actions.push('<button class="button secondary" type="button" data-campaign-action="consents">Actualizar consentimientos</button>');
+    actions.push('<button class="button secondary" type="button" data-campaign-action="consents">Actualizar permisos</button>');
   }
   if (['READY', 'CONSENT_PENDING'].includes(campaign.status)) {
     actions.push('<button class="button primary" type="button" data-campaign-action="open">Abrir sesión</button>');
@@ -289,7 +289,7 @@ function renderCounts(counts, total) {
 
 function renderParticipants(participants) {
   if (participants.length === 0) {
-    participantList.innerHTML = '<p class="empty-copy">Solicita los consentimientos para preparar a los participantes.</p>';
+    participantList.innerHTML = '<p class="empty-copy">Actualiza los permisos para preparar a los participantes.</p>';
     return;
   }
   participantList.innerHTML = participants.map((participant) => {
@@ -299,7 +299,7 @@ function renderParticipants(participants) {
       ? `<button class="text-action" type="button" data-result-student="${escapeMarkup(participant.student.id)}">${participant.status === 'HELP_REQUESTED' ? 'Ver respuestas' : 'Revisar resultado'}</button>`
       : '<span class="muted-line">—</span>';
     const consent = participant.consentStatus
-      ? `Consentimiento: ${participant.consentStatus === 'ACCEPTED' ? 'aceptado' : participant.consentStatus.toLowerCase()}`
+      ? 'Permiso · ' + ({ACCEPTED:'Autorizado',PENDING:'Pendiente de verificar',REVOKED:'Revocado',EXPIRED:'Caducado',REJECTED:'Rechazado'}[participant.consentStatus] || participant.consentStatus)
       : (participant.ineligibleReason ? `Motivo: ${participant.ineligibleReason}` : 'Sin consentimiento');
     return `
       <article class="participant-row">

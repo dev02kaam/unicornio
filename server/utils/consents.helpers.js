@@ -10,11 +10,15 @@ function findStudentById(studentId) {
   return getUsers().find((user) => user.id === String(studentId) && String(user.role || '').toUpperCase() === 'STUDENT') || null;
 }
 
+function familyHasStudent(family, studentId) {
+  return Boolean(studentId) && (family.linkedStudentId === studentId || family.linkedStudentIds?.includes(studentId));
+}
+
 function findFamilyForStudent(studentId) {
   return getUsers().find((user) => (
     user.isActive
     && String(user.role || '').toUpperCase() === 'FAMILY'
-    && String(user.linkedStudentId || '') === String(studentId)
+    && familyHasStudent(user, studentId)
   )) || null;
 }
 
@@ -111,7 +115,7 @@ function canFamilyActOnConsent(user, consent) {
     return false;
   }
 
-  return consent.familyUserId === user.id && String(user.linkedStudentId || '') === String(consent.studentId);
+  return consent.familyUserId === user.id && familyHasStudent(user,consent.studentId);
 }
 
 function canViewStudentConsentStatus(user, studentId) {
@@ -132,7 +136,7 @@ function canViewStudentConsentStatus(user, studentId) {
     return true;
   }
 
-  if (isFamily(user) && String(user.linkedStudentId || '') === student.id) {
+  if (isFamily(user) && familyHasStudent(user,student.id)) {
     return true;
   }
 
@@ -170,6 +174,7 @@ function safeUser(user) {
 }
 
 module.exports = {
+  familyHasStudent,
   findStudentById,
   findFamilyForStudent,
   canViewConsent,

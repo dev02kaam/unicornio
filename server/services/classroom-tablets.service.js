@@ -52,20 +52,24 @@ async function participants(client, campaign, studentId = null) {
       || !state.groups.some((g) => g.id === campaign.group_id && g.centerId === campaign.center_id && g.isActive)
       || !state.centers.some((c) => c.id === campaign.center_id && c.isActive)) return [];
     const legal = new Set(state.legalTextVersions.filter((v) => v.isActive).map((v) => v.id));
+    const external = new Map((await client.query('select student_id,status from unicornio_evaluation_permissions where center_id=$1',
+      [campaign.center_id])).rows.map((r) => [r.student_id,r.status]));
     const consents = new Map(state.consents.filter((c) => c.campaignId === campaign.id && c.centerId === campaign.center_id
       && legal.has(c.legalTextVersionId) && c.status === 'ACCEPTED'
       && (!c.expiresAt || Date.parse(c.expiresAt) > Date.now())).map((c) => [c.id,c]));
     return (await client.query(participantSelect,params)).rows.filter((p) => {
       const consent = consents.get(p.consent_id);
-      return members.has(p.student_id) && users.get(p.student_id)?.role === 'STUDENT'
-        && users.get(p.family_user_id)?.linkedStudentId === p.student_id && consent?.studentId === p.student_id
+      if (!members.has(p.student_id) || users.get(p.student_id)?.role !== 'STUDENT') return false;
+      if (campaign.external_permissions || external.has(p.student_id)) return external.get(p.student_id) === 'ACCEPTED';
+      return users.get(p.family_user_id)?.linkedStudentId === p.student_id && consent?.studentId === p.student_id
         && consent.familyUserId === p.family_user_id;
     }).map((p) => ({ ...p, student_name: users.get(p.student_id).name }));
   }
   // Prefer the current relational consent when it supersedes its legacy counterpart.
   return (await client.query(`select p.*,u.name as student_name from (${participantSelect}) p
     join unicornio_users u on p.student_id in (u.legacy_id,u.public_id::text) and u.status='ACTIVE' and u.role='STUDENT'
-    join unicornio_users f on p.family_user_id in (f.legacy_id,f.public_id::text) and f.status='ACTIVE' and f.role='FAMILY'
+    left join unicornio_users f on p.family_user_id in (f.legacy_id,f.public_id::text) and f.status='ACTIVE' and f.role='FAMILY'
+    left join unicornio_evaluation_permissions e on e.student_id=p.student_id and e.center_id=$4
     join unicornio_groups g on $3 in (g.legacy_id,g.public_id::text) and g.status='ACTIVE'
     join unicornio_centers c on c.id=g.center_id and $4 in (c.legacy_id,c.public_id::text) and c.status='ACTIVE'
     join unicornio_users owner on $5 in (owner.legacy_id,owner.public_id::text) and owner.status='ACTIVE' and owner.role='PROFESSIONAL'
@@ -75,16 +79,16 @@ async function participants(client, campaign, studentId = null) {
       where r.student_user_id=u.id and r.family_user_id=f.id and r.center_id=c.id and r.campaign_id=$1
         and (r.public_id::text=p.consent_id or r.legal_version_id=old.legal_text_version_id)
       order by r.updated_at desc,r.id limit 1) cur on true
-    join unicornio_legal_text_versions v on v.id=coalesce(cur.legal_version_id,old.legal_text_version_id) and v.is_active
-    where coalesce(cur.status,old.status)='ACCEPTED'
+    left join unicornio_legal_text_versions v on v.id=coalesce(cur.legal_version_id,old.legal_text_version_id) and v.is_active
+    where (e.status='ACCEPTED' or (e.status is null and not $6 and v.id is not null and coalesce(cur.status,old.status)='ACCEPTED'
       and coalesce(case when cur.id is null then old.expires_at else cur.expires_at end,'infinity')>clock_timestamp()
       and exists (select 1 from unicornio_family_links l where l.family_user_id=f.id and l.student_user_id=u.id
-        and l.active_from<=now() and (l.active_until is null or l.active_until>now()))
+        and l.active_from<=now() and (l.active_until is null or l.active_until>now()))))
       and exists (select 1 from unicornio_group_assignments a where a.user_id=u.id and a.group_id=g.id and a.role='STUDENT'
         and a.active_from<=now() and (a.active_until is null or a.active_until>now()))
       and exists (select 1 from unicornio_group_assignments a where a.user_id=owner.id and a.group_id=g.id and a.role='PROFESSIONAL'
         and a.active_from<=now() and (a.active_until is null or a.active_until>now()))
-    order by p.id`, [...params,campaign.group_id,campaign.center_id,campaign.created_by_user_id])).rows;
+    order by p.id`, [...params,campaign.group_id,campaign.center_id,campaign.created_by_user_id,campaign.external_permissions])).rows;
 }
 
 async function plan(actor, id) {
@@ -141,6 +145,7 @@ async function pairingStatus(deviceId) {
 async function assign(actor,id,input) {
   questionnaires.ensureQuestionnairePilotAvailable();
   return database.transaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtext('enrollment'))");
     await client.query("select pg_advisory_xact_lock(hashtextextended('tablets:' || $1,0))",[id]);
     const campaign = await campaignForOwner(client,actor,id);
     const active = (await client.query(`select * from unicornio_tablet_assignments where campaign_id=$1 and student_id=$2

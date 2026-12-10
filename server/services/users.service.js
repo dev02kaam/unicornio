@@ -353,6 +353,9 @@ async function updateUser(id, updates, options = {}) {
     }
 
     user.role = nextRole;
+    if (user.linkedStudentIds && patch.linkedStudentId !== undefined) {
+      user.linkedStudentIds = [...new Set([linkedStudent.id,...user.linkedStudentIds.filter((id) => id !== user.linkedStudentId)])];
+    }
     user.linkedStudentId = linkedStudent.id;
     user.schoolId = null;
     user.groupId = null;
@@ -362,6 +365,7 @@ async function updateUser(id, updates, options = {}) {
       user.role = nextRole;
     }
     user.linkedStudentId = null;
+    delete user.linkedStudentIds;
     user.birthDate = nextRole === 'STUDENT' ? nextBirthDate : null;
   }
 

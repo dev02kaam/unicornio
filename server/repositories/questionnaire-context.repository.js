@@ -3,7 +3,7 @@ const { AppError } = require('../utils/errors');
 const { loadDashboardReadCollections } = require('./dashboard-read.repository');
 
 const referenceFields = new Set([
-  'id', 'userId', 'studentId', 'familyUserId', 'linkedStudentId', 'schoolId',
+  'id', 'userId', 'studentId', 'familyUserId', 'linkedStudentId', 'linkedStudentIds', 'schoolId',
   'centerId', 'groupId', 'academicYearId', 'createdByUserId', 'requestedByUserId',
   'performedByUserId', 'recipientUserId', 'ownerProfessionalId', 'targetProfessionalId',
 ]);
