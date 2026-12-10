@@ -4,6 +4,7 @@ const { questionnaireContextMiddleware, questionnaireParamsMiddleware } = requir
 const { validateRequest } = require('../middlewares/schema.middleware');
 const {
   alertIdParamsSchema,
+  acknowledgeBodySchema,
   alertTransferBodySchema,
   emptyBodySchema,
   campaignIdParamsSchema,
@@ -60,7 +61,8 @@ questionnairesRouter.put('/questionnaire-attempts/:attemptId/answers', validateR
 questionnairesRouter.post('/questionnaire-attempts/:attemptId/submit', validateRequest({ params: attemptIdParamsSchema, body: emptyBodySchema }), submitAttemptController);
 questionnairesRouter.post('/questionnaire-attempts/:attemptId/help', validateRequest({ params: attemptIdParamsSchema, body: emptyBodySchema }), requestHelpController);
 
-questionnairesRouter.post('/questionnaire-alerts/:alertId/acknowledge', validateRequest({ params: alertIdParamsSchema, body: emptyBodySchema }), acknowledgeAlertController);
+questionnairesRouter.get('/questionnaire-alerts/:alertId/detail', validateRequest({params:alertIdParamsSchema}), getResultController);
+questionnairesRouter.post('/questionnaire-alerts/:alertId/acknowledge', validateRequest({ params: alertIdParamsSchema, body: acknowledgeBodySchema }), acknowledgeAlertController);
 questionnairesRouter.post('/questionnaire-alerts/:alertId/resolve', validateRequest({ params: alertIdParamsSchema, body: alertResolutionBodySchema }), resolveAlertController);
 questionnairesRouter.post(
   '/questionnaire-alerts/:alertId/transfer',

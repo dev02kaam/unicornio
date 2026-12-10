@@ -33,10 +33,10 @@ const {
 } = require('./questionnaire-scoring.service');
 
 const COMPLETION_MESSAGES = Object.freeze({
-  SUPPORT_1: 'Gracias por contarnos cómo te has sentido. Tus respuestas se han guardado y una persona profesional podrá revisarlas contigo.',
+  SUPPORT_1: 'Gracias por contarnos cómo te has sentido. Tus respuestas se han guardado.',
   SUPPORT_2: 'Has terminado. Hablar de cómo te sientes es una forma de cuidarte; si algo te preocupa, puedes pedir ayuda en cualquier momento.',
   SUPPORT_3: 'Gracias por compartirlo con sinceridad. No tienes que gestionar lo que sientes sin apoyo; hay personas preparadas para acompañarte.',
-  PARTIAL: 'Las respuestas que llevabas se han enviado. No pasa nada por haber terminado antes; una persona profesional podrá revisarlas contigo.',
+  PARTIAL: 'Las respuestas que llevabas se han enviado. Puedes acercarte al profesional si quieres hablar de alguna pregunta.',
 });
 
 const COMPLETION_MESSAGE_KEYS = Object.keys(COMPLETION_MESSAGES)
@@ -373,9 +373,14 @@ async function getCampaignById(campaignId, executor = database) {
   return campaign;
 }
 
+function professionalGroupIds(userId) {
+  return getUserGroupAssignments(userId)
+    .filter((assignment) => assignment.role === 'PROFESSIONAL' && findGroupById(assignment.groupId)?.isActive)
+    .map((assignment) => assignment.groupId);
+}
+
 function assertScopedCampaignOwner(campaign, currentUser) {
-  const hasAssignment = getUserGroupAssignments(currentUser?.id)
-    .some((assignment) => assignment.groupId === String(campaign.groupId));
+  const hasAssignment = professionalGroupIds(currentUser?.id).includes(campaign.groupId);
   if (
     String(currentUser?.role || '').toUpperCase() !== 'PROFESSIONAL'
     || campaign.createdByUserId !== currentUser.id
@@ -386,8 +391,7 @@ function assertScopedCampaignOwner(campaign, currentUser) {
 }
 
 async function assertScopedCampaignAccess(campaign, currentUser) {
-  const hasAssignment = getUserGroupAssignments(currentUser?.id)
-    .some((assignment) => assignment.groupId === String(campaign.groupId));
+  const hasAssignment = professionalGroupIds(currentUser?.id).includes(campaign.groupId);
   if (
     String(currentUser?.role || '').toUpperCase() !== 'PROFESSIONAL'
     || !hasAssignment
@@ -403,6 +407,7 @@ async function assertScopedCampaignAccess(campaign, currentUser) {
      from unicornio_questionnaire_alerts a
      where a.campaign_id = $1
        and a.owner_professional_legacy_id = $2
+       and a.status <> 'RESOLVED'
      limit 1`,
     [campaign.id, currentUser.id],
   );
@@ -517,15 +522,16 @@ async function listCampaigns(currentUser) {
     result = await database.query(
       `select c.*, ${CAMPAIGN_SELECTION_COLUMNS}
        from unicornio_questionnaire_campaigns c
-       where c.created_by_user_id = $1
+       where c.group_id=any($2::text[]) and (c.created_by_user_id = $1
           or exists (
             select 1
             from unicornio_questionnaire_alerts a
             where a.campaign_id = c.id
               and a.owner_professional_legacy_id = $1
-          )
+              and a.status <> 'RESOLVED'
+          ))
        order by c.created_at desc`,
-      [currentUser.id],
+      [currentUser.id,professionalGroupIds(currentUser.id)],
     );
   } else if (role === 'SCHOOL') {
     result = await database.query(
@@ -936,15 +942,15 @@ async function getCampaignMonitor(campaignId, currentUser) {
      left join unicornio_evaluation_permissions e on e.student_id=p.student_id and e.center_id=$2
      left join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
      where p.campaign_id = $1
+       and ($4 or exists (select 1 from unicornio_questionnaire_alerts a where a.participant_id=p.id
+         and a.owner_professional_legacy_id=$5 and a.status<>'RESOLVED'))
      order by p.created_at`,
-    [campaign.id,campaign.centerId,campaign.externalPermissions],
+    [campaign.id,campaign.centerId,campaign.externalPermissions,campaign.createdByUserId===currentUser.id,currentUser.id],
   );
   const participants = participantsResult.rows.map((row) => {
-    const student = findUserById(row.student_id);
     return {
       id: row.id,
-      student: student ? { id: student.id, name: student.name } : { id: row.student_id, name: 'Alumno no disponible' },
-      familyUserId: row.family_user_id,
+      student: { id:row.student_id },
       consentId: row.consent_id,
       consentStatus: row.consent_status || null,
       familyKey: row.family_key,
@@ -990,6 +996,7 @@ async function listStudentAssignments(currentUser) {
     id: row.id,
     campaignId: row.campaign_id,
     title: row.campaign_title,
+    helpReceived:Boolean(row.help_received_at),
     questionnaireTitle: row.short_title,
     familyKey: row.family_key,
     campaignStatus: row.campaign_status,
@@ -1027,11 +1034,25 @@ async function getAttemptForStudent(attemptId, currentUser, executor = database)
 async function checkParticipation(client, participantId) {
   const { rows: [participant] } = await client.query(`select p.student_id,c.center_id,c.external_permissions
     from unicornio_questionnaire_participants p join unicornio_questionnaire_campaigns c on c.id=p.campaign_id
-    where p.id=$1 for share of p`, [participantId]);
+    where p.id=$1 for update of p`, [participantId]);
   const {rows:[permission]} = await client.query('select status from unicornio_evaluation_permissions where student_id=$1 and center_id=$2',
     [participant.student_id, participant.center_id]);
   if ((participant.external_permissions || permission) && permission?.status !== 'ACCEPTED') {
     throw new AppError('El alumno no tiene autorización vigente para esta evaluación.',403);
+  }
+}
+
+async function lockAttempt(client, attempt) {
+  await checkParticipation(client, attempt.participant_id);
+  const {rows: [locked]} = await client.query(
+    'select status, completion_message_key from unicornio_questionnaire_attempts where id=$1 for update', [attempt.id],
+  );
+  return locked;
+}
+
+function requireOpenAttempt(locked) {
+  if (locked?.status !== 'IN_PROGRESS') {
+    throw new AppError('El intento ya fue enviado o está bloqueado.', 409, null, 'ATTEMPT_LOCKED');
   }
 }
 
@@ -1165,6 +1186,7 @@ async function upsertAlert({
       ],
     );
     const alert = alertResult.rows[0];
+    if (alert.id !== alertId) return alert;
 
     await client.query(
       `insert into unicornio_notifications (
@@ -1173,7 +1195,7 @@ async function upsertAlert({
       on conflict (alert_id, recipient_user_id, kind) do nothing`,
       [
         newId('notification'),
-        professionalUserId,
+        alert.owner_professional_legacy_id || professionalUserId,
         alert.id,
         type === 'MANUAL_HELP' ? 'Un alumno ha pedido ayuda' : 'Revisión prioritaria',
         type === 'MANUAL_HELP'
@@ -1253,7 +1275,7 @@ async function saveAnswer(attemptId, data, currentUser) {
     answerAad(attempt.id, questionNumber, attempt.campaign_id, attempt.student_id),
   );
   await database.questionnaireTransaction(async (client) => {
-    await checkParticipation(client,attempt.participant_id);
+    requireOpenAttempt(await lockAttempt(client, attempt));
     await client.query(
       `insert into unicornio_questionnaire_answers (
         id, attempt_id, question_number, encrypted_payload, encryption_key_version, answered_at
@@ -1294,70 +1316,57 @@ async function submitAttempt(attemptId, currentUser) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, 'STUDENT');
   const attempt = await getAttemptForStudent(attemptId, currentUser);
-  if (attempt.status === 'SUBMITTED') {
-    const savedMessageKey = attempt.completion_message_key;
-    return {
-      status: 'SUBMITTED',
-      completionMessageKey: savedMessageKey,
-      message: COMPLETION_MESSAGES[savedMessageKey] || COMPLETION_MESSAGES.SUPPORT_1,
-      isComplete: savedMessageKey !== 'PARTIAL',
-    };
-  }
-  if (attempt.status !== 'IN_PROGRESS') {
-    throw new AppError('El intento ya fue enviado o está bloqueado.', 409, null, 'ATTEMPT_LOCKED');
-  }
-
-  if (attempt.participant_status !== 'IN_PROGRESS') {
-    throw new AppError(
-      'La participación ya no está habilitada.',
-      409,
-      null,
-      'PARTICIPANT_BLOCKED',
-    );
-  }
-
   const definition = await getDefinitionById(attempt.questionnaire_version_id);
-  const answersResult = await database.query(
-    `select question_number, encrypted_payload
-     from unicornio_questionnaire_answers where attempt_id = $1 order by question_number`,
-    [attempt.id],
-  );
-  const answers = answersResult.rows.map((row) => ({
-    questionNumber: row.question_number,
-    value: decryptQuestionnairePayload(
-      row.encrypted_payload,
-      answerAad(attempt.id, row.question_number, attempt.campaign_id, attempt.student_id),
-    ).value,
-  }));
-
-  const evaluation = evaluateQuestionnaireSubmission(definition, answers);
-  const isComplete = evaluation.completion.status === 'COMPLETE';
-  let messageKey = 'PARTIAL';
-  if (isComplete) {
-    const previousCompletions = await database.query(
-      `select count(*)::integer as count
-       from unicornio_questionnaire_attempts a
-       join unicornio_questionnaire_participants p on p.id = a.participant_id
-       where p.student_id = $1 and a.status = 'SUBMITTED'`,
-      [currentUser.id],
+  return database.questionnaireTransaction(async (client) => {
+    const locked = await lockAttempt(client, attempt);
+    if (locked?.status === 'SUBMITTED') {
+      const key = locked.completion_message_key;
+      return { status: 'SUBMITTED', completionMessageKey: key,
+        message: COMPLETION_MESSAGES[key] || COMPLETION_MESSAGES.SUPPORT_1, isComplete: key !== 'PARTIAL' };
+    }
+    requireOpenAttempt(locked);
+    if (attempt.participant_status !== 'IN_PROGRESS') {
+      throw new AppError('La participación ya no está habilitada.', 409, null, 'PARTICIPANT_BLOCKED');
+    }
+    const answersResult = await client.query(
+      `select question_number, encrypted_payload
+       from unicornio_questionnaire_answers where attempt_id = $1 order by question_number`,
+      [attempt.id],
     );
-    messageKey = COMPLETION_MESSAGE_KEYS[
-      previousCompletions.rows[0].count % COMPLETION_MESSAGE_KEYS.length
-    ];
-  }
-  const now = nowIso();
+    const answers = answersResult.rows.map((row) => ({
+      questionNumber: row.question_number,
+      value: decryptQuestionnairePayload(
+        row.encrypted_payload,
+        answerAad(attempt.id, row.question_number, attempt.campaign_id, attempt.student_id),
+      ).value,
+    }));
 
-  const encryptedResult = encryptQuestionnairePayload({
-    totalScore: evaluation.totalScore,
-    bandScore: evaluation.bandScore,
-    band: evaluation.band,
-    subscales: evaluation.subscales,
-    triggeredRules: evaluation.triggeredRules,
-    pendingClinicalRules: evaluation.pendingClinicalRules,
-    completion: evaluation.completion,
-  }, resultAad(attempt.id, attempt.campaign_id, attempt.student_id));
-  await database.questionnaireTransaction(async (client) => {
-    await checkParticipation(client,attempt.participant_id);
+    const evaluation = evaluateQuestionnaireSubmission(definition, answers);
+    const isComplete = evaluation.completion.status === 'COMPLETE';
+    let messageKey = 'PARTIAL';
+    if (isComplete) {
+      const previousCompletions = await client.query(
+        `select count(*)::integer as count
+         from unicornio_questionnaire_attempts a
+         join unicornio_questionnaire_participants p on p.id = a.participant_id
+         where p.student_id = $1 and a.status = 'SUBMITTED'`,
+        [currentUser.id],
+      );
+      messageKey = COMPLETION_MESSAGE_KEYS[
+        previousCompletions.rows[0].count % COMPLETION_MESSAGE_KEYS.length
+      ];
+    }
+    const now = nowIso();
+
+    const encryptedResult = encryptQuestionnairePayload({
+      totalScore: evaluation.totalScore,
+      bandScore: evaluation.bandScore,
+      band: evaluation.band,
+      subscales: evaluation.subscales,
+      triggeredRules: evaluation.triggeredRules,
+      pendingClinicalRules: evaluation.pendingClinicalRules,
+      completion: evaluation.completion,
+    }, resultAad(attempt.id, attempt.campaign_id, attempt.student_id));
     await client.query(
       `insert into unicornio_questionnaire_results (
         id, attempt_id, total_score, band_key, encrypted_payload, encryption_key_version,
@@ -1403,54 +1412,33 @@ async function submitAttempt(attemptId, currentUser) {
         executor: client,
       });
     }
+    await client.query(`insert into unicornio_questionnaire_audit_logs
+      (id, actor_user_id, action, entity_type, entity_id, metadata, created_at)
+      values ($1,$2,'ATTEMPT_SUBMITTED','ATTEMPT',$3,$4,now())`, [newId('qaudit'), currentUser.id, attempt.id, {
+      completionStatus: evaluation.completion.status,
+      answeredCount: evaluation.completion.answeredCount,
+      totalQuestions: evaluation.completion.totalQuestions,
+    }]);
+    return {
+      status: 'SUBMITTED', completionMessageKey: messageKey, message: COMPLETION_MESSAGES[messageKey],
+      isComplete, answeredCount: evaluation.completion.answeredCount, totalQuestions: evaluation.completion.totalQuestions,
+    };
   });
-
-  await writeAudit(currentUser.id, 'ATTEMPT_SUBMITTED', 'ATTEMPT', attempt.id, {
-    completionStatus: evaluation.completion.status,
-    answeredCount: evaluation.completion.answeredCount,
-    totalQuestions: evaluation.completion.totalQuestions,
-  });
-  return {
-    status: 'SUBMITTED',
-    completionMessageKey: messageKey,
-    message: COMPLETION_MESSAGES[messageKey],
-    isComplete,
-    answeredCount: evaluation.completion.answeredCount,
-    totalQuestions: evaluation.completion.totalQuestions,
-  };
 }
 
 async function requestHelp(attemptId, currentUser) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, 'STUDENT');
   const attempt = await getAttemptForStudent(attemptId, currentUser);
-  if (attempt.status === 'HELP_REQUESTED') {
-    await upsertAlert({
-      campaignId: attempt.campaign_id,
-      participantId: attempt.participant_id,
-      attemptId: attempt.id,
-      type: 'MANUAL_HELP',
-      severity: 'ORANGE',
-      context: {
-        requestedAt: attempt.help_requested_at || nowIso(),
-        partialAnswersPreserved: true,
-      },
-      professionalUserId: attempt.created_by_user_id,
-      studentId: attempt.student_id,
-      familyUserId: attempt.family_user_id,
-    });
-    return {
-      status: 'HELP_REQUESTED',
-      message: 'Tu solicitud ya está registrada. Quédate aquí; una persona responsable ha recibido el aviso.',
-    };
-  }
-  if (attempt.status !== 'IN_PROGRESS') {
-    throw new AppError('Este intento ya no admite una solicitud desde el proceso de evaluación.', 409, null, 'ATTEMPT_LOCKED');
-  }
 
   const now = nowIso();
   await database.questionnaireTransaction(async (client) => {
-    await checkParticipation(client,attempt.participant_id);
+    const locked = await lockAttempt(client, attempt);
+    if (locked?.status === 'HELP_REQUESTED') return;
+    if (locked?.status !== 'IN_PROGRESS' || attempt.participant_status !== 'IN_PROGRESS'
+        || attempt.campaign_status !== 'LIVE' || (attempt.live_expires_at && new Date(attempt.live_expires_at)<=new Date())) {
+      throw new AppError('Este intento ya no admite una solicitud desde el proceso de evaluación.',409,null,'ATTEMPT_LOCKED');
+    }
     await client.query(
       `update unicornio_questionnaire_attempts
        set status = 'HELP_REQUESTED', help_requested_at = $2, updated_at = $2 where id = $1`,
@@ -1473,11 +1461,13 @@ async function requestHelp(attemptId, currentUser) {
       familyUserId: attempt.family_user_id,
       executor: client,
     });
+    await client.query(`insert into unicornio_questionnaire_audit_logs
+      (id,actor_user_id,action,entity_type,entity_id,created_at) values ($1,$2,'HELP_REQUESTED','ATTEMPT',$3,now())`,
+    [newId('qaudit'),currentUser.id,attempt.id]);
   });
-  await writeAudit(currentUser.id, 'HELP_REQUESTED', 'ATTEMPT', attempt.id);
   return {
     status: 'HELP_REQUESTED',
-    message: 'No pasa nada. Has sido muy valiente al pedir ayuda. Ahora el profesional se hará cargo de escucharte y acompañarte.',
+    message: 'Tu petición de ayuda ha quedado registrada y el aviso está disponible para tu profesional.',
   };
 }
 
@@ -1486,23 +1476,23 @@ async function listCampaignAlerts(campaignId, currentUser) {
   const campaign = await getCampaignById(campaignId);
   await assertScopedCampaignAccess(campaign, currentUser);
   const result = await database.query(
-    `select a.*, p.student_id
+    `select a.*, p.student_id,coalesce(a.transferred_at,a.created_at)::text as receipt
      from unicornio_questionnaire_alerts a
      join unicornio_questionnaire_participants p on p.id = a.participant_id
-     where a.campaign_id = $1 order by
+     where a.campaign_id = $1 and coalesce(a.owner_professional_legacy_id,$2)=$3 order by
        case a.severity when 'RED' then 1 when 'ORANGE' then 2 else 3 end,
        a.created_at desc`,
-    [campaign.id],
+    [campaign.id,campaign.createdByUserId,currentUser.id],
   );
   return result.rows.map((row) => {
-    const student = findUserById(row.student_id);
     return {
       id: row.id,
       type: row.type,
       severity: row.severity,
       status: row.status,
-      student: student ? { id: student.id, name: student.name } : { id: row.student_id, name: 'Alumno no disponible' },
+      student: { id:row.student_id },
       acknowledgedAt: row.acknowledged_at,
+      receipt:row.receipt,
       canViewQuarterly: row.status !== 'RESOLVED' && (row.owner_professional_legacy_id || campaign.createdByUserId) === currentUser.id,
       resolvedAt: row.resolved_at,
       createdAt: row.created_at,
@@ -1510,15 +1500,36 @@ async function listCampaignAlerts(campaignId, currentUser) {
   });
 }
 
-async function acknowledgeAlert(alertId, currentUser) {
+const alertUnavailable = () => new AppError('Alerta no disponible para este profesional.',404,null,'NOT_FOUND');
+
+async function lockOwnedAlert(client, currentUser, {alertId=null,campaignId=null,studentId=null}, write=false) {
+  assertRole(currentUser,'PROFESSIONAL');
+  const groups = professionalGroupIds(currentUser.id);
+  const row = (await client.query(`select a.*,p.student_id,c.group_id,coalesce(a.transferred_at,a.created_at)::text as receipt
+    from unicornio_questionnaire_alerts a
+    join unicornio_questionnaire_participants p on p.id=a.participant_id and p.campaign_id=a.campaign_id
+    join unicornio_questionnaire_campaigns c on c.id=a.campaign_id
+    where coalesce(a.owner_professional_legacy_id,c.created_by_user_id)=$1 and c.group_id=any($2::text[])
+      and a.status in ('OPEN','TRANSFERRED','ACKNOWLEDGED') and ($3::text is null or a.id=$3)
+      and ($4::text is null or c.id=$4) and ($5::text is null or p.student_id=$5)
+    order by a.created_at desc,a.id limit 1 for ` + (write ? 'update' : 'share') + ' of a',
+  [currentUser.id,groups,alertId,campaignId,studentId])).rows[0];
+  if (!row) throw alertUnavailable();
+  return row;
+}
+
+async function acknowledgeAlert(alertId, currentUser, receipt) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, 'PROFESSIONAL');
   return database.transaction(async (client) => {
+    const alert = await lockOwnedAlert(client,currentUser,{alertId},true);
+    if (receipt && receipt !== alert.receipt) throw alertUnavailable();
+    if (alert.status === 'ACKNOWLEDGED') return { id:alert.id,status:alert.status,acknowledgedAt:alert.acknowledged_at };
     const result = await client.query(
       `update unicornio_questionnaire_alerts a
        set status = case when a.status in ('OPEN', 'TRANSFERRED') then 'ACKNOWLEDGED' else a.status end,
-           acknowledged_by_user_id = coalesce(a.acknowledged_by_user_id, $2),
-           acknowledged_at = coalesce(a.acknowledged_at, now()),
+           acknowledged_by_user_id = $2,
+           acknowledged_at = now(),
            updated_at = now()
        from unicornio_questionnaire_campaigns c
        where a.id = $1 and c.id = a.campaign_id
@@ -1535,8 +1546,16 @@ async function acknowledgeAlert(alertId, currentUser) {
        ) values ($1, $2, 'ALERT_ACKNOWLEDGED', 'ALERT', $3, null, now())`,
       [newId('qaudit'), currentUser.id, alertId],
     );
-    return result.rows[0];
+    await recordHelpReceipt(client,alert);
+    await client.query(`update unicornio_notifications set is_read=true, read_at=coalesce(read_at,now())
+      where alert_id=$1 and recipient_user_id=$2 and not is_read`,[alertId,currentUser.id]);
+    return { id:alertId,status:'ACKNOWLEDGED',acknowledgedAt:result.rows[0].acknowledged_at };
   });
+}
+
+async function recordHelpReceipt(client,alert) {
+  if (alert.type === 'MANUAL_HELP') await client.query(`update unicornio_questionnaire_participants
+    set help_received_at=now() where id=$1 and help_received_at is null`,[alert.participant_id]);
 }
 
 async function resolveAlert(alertId, note, currentUser) {
@@ -1547,20 +1566,7 @@ async function resolveAlert(alertId, note, currentUser) {
     throw new AppError('Describe brevemente la actuación realizada.', 400, null, 'BAD_REQUEST');
   }
   return database.transaction(async (client) => {
-    const locked = await client.query(
-      `select a.*, p.student_id
-       from unicornio_questionnaire_alerts a
-       join unicornio_questionnaire_campaigns c on c.id = a.campaign_id
-       join unicornio_questionnaire_participants p on p.id = a.participant_id
-       where a.id = $1
-         and coalesce(a.owner_professional_legacy_id, c.created_by_user_id) = $2
-       for update of a`,
-      [alertId, currentUser.id],
-    );
-    const alert = locked.rows[0];
-    if (!alert) {
-      throw new AppError('Alerta no encontrada o no autorizada.', 404, null, 'NOT_FOUND');
-    }
+    const alert = await lockOwnedAlert(client,currentUser,{alertId},true);
     const encryptedNote = encryptQuestionnairePayload(
       { note: resolutionNote },
       questionnaireAad(
@@ -1585,7 +1591,8 @@ async function resolveAlert(alertId, note, currentUser) {
        ) values ($1, $2, 'ALERT_RESOLVED', 'ALERT', $3, null, now())`,
       [newId('qaudit'), currentUser.id, alertId],
     );
-    return result.rows[0];
+    await recordHelpReceipt(client,alert);
+    return {id:alertId,status:result.rows[0].status};
   });
 }
 
@@ -1626,26 +1633,13 @@ async function transferAlert(alertId, transfer, currentUser) {
   const target = findUserById(targetProfessionalId);
 
   return database.questionnaireTransaction(async (client) => {
-    const alertResult = await client.query(
-      `select a.*, c.group_id, p.student_id
-       from unicornio_questionnaire_alerts a
-       join unicornio_questionnaire_campaigns c on c.id = a.campaign_id
-       join unicornio_questionnaire_participants p on p.id = a.participant_id
-       where a.id = $1
-         and coalesce(a.owner_professional_legacy_id, c.created_by_user_id) = $2
-       for update of a`,
-      [alertId, currentUser.id],
-    );
-    const alert = alertResult.rows[0];
-    if (!alert) {
-      throw new AppError('Alerta no encontrada o no autorizada.', 404, null, 'NOT_FOUND');
-    }
+    const alert = await lockOwnedAlert(client,currentUser,{alertId},true);
 
     validateAlertTransferTarget(
       currentUser,
       target,
       alert.group_id,
-      getUserGroupAssignments(target.id),
+      getUserGroupAssignments(targetProfessionalId).filter((entry) => entry.role === 'PROFESSIONAL'),
     );
     const encryptedNote = encryptQuestionnairePayload(
       { note: transferNote },
@@ -1663,6 +1657,7 @@ async function transferAlert(alertId, transfer, currentUser) {
            owner_professional_legacy_id = $2,
            transferred_by_user_id = $3,
            transferred_at = now(),
+           acknowledged_at = null, acknowledged_by_user_id = null,
            transfer_note = null,
            encrypted_transfer_note = $4,
            updated_at = now()
@@ -1675,7 +1670,7 @@ async function transferAlert(alertId, transfer, currentUser) {
       `insert into unicornio_notifications (
          id, recipient_user_id, alert_id, kind, title, body, href, created_at
        ) values ($1, $2, $3, 'ALERT_TRANSFER_ASSIGNED', $4, $5, $6, now())
-       on conflict (alert_id, recipient_user_id, kind) do nothing`,
+       on conflict (alert_id, recipient_user_id, kind) do update set is_read=false, read_at=null, created_at=now()`,
       [
         newId('notification'),
         target.id,
@@ -1696,15 +1691,21 @@ async function transferAlert(alertId, transfer, currentUser) {
         JSON.stringify({ targetProfessionalId: target.id }),
       ],
     );
-    return updated.rows[0];
+    return {id:alertId,status:updated.rows[0].status};
   });
 }
 
-async function getStudentResult(campaignId, studentId, currentUser) {
+async function getStudentResult(campaignId, studentId, currentUser, alertId=null) {
   ensureQuestionnairePilotAvailable();
-  const campaign = await getCampaignById(campaignId);
-  await assertScopedCampaignAccess(campaign, currentUser);
-  const review = await database.query(
+  return database.transaction(async (client) => {
+    const alert = await lockOwnedAlert(client,currentUser,{alertId,campaignId,studentId});
+    return readAlertResult(client,alert,currentUser);
+  });
+}
+
+async function readAlertResult(client,alert,currentUser) {
+  const {student_id:studentId,campaign_id:campaignId} = alert;
+  const review = await client.query(
     `select r.id as result_id, r.encrypted_payload as result_encrypted_payload,
             r.reviewed_at,
             a.id as attempt_id, a.status as attempt_status, a.help_requested_at,
@@ -1715,17 +1716,16 @@ async function getStudentResult(campaignId, studentId, currentUser) {
      join unicornio_questionnaire_attempts a on a.participant_id = p.id
      join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
      left join unicornio_questionnaire_results r on r.attempt_id = a.id
-     where p.campaign_id = $1 and p.student_id = $2
-       and (r.id is not null or a.status = 'HELP_REQUESTED')
+     where p.campaign_id = $1 and p.student_id = $2 and p.id=$3 and a.id=$4
      order by p.created_at, a.attempt_number`,
-    [campaign.id, studentId],
+    [campaignId,studentId,alert.participant_id,alert.attempt_id],
   );
   if (review.rows.length === 0) {
     throw new AppError('El alumno todavía no tiene respuestas para revisar.', 404, null, 'NOT_FOUND');
   }
 
   const attemptIds = review.rows.map((row) => row.attempt_id);
-  const answerRows = await database.query(
+  const answerRows = await client.query(
     `select attempt_id, question_number, encrypted_payload
      from unicornio_questionnaire_answers
      where attempt_id = any($1::text[])
@@ -1742,20 +1742,18 @@ async function getStudentResult(campaignId, studentId, currentUser) {
   const reviewedAt = nowIso();
   const resultIds = review.rows.map((row) => row.result_id).filter(Boolean);
   if (resultIds.length > 0) {
-    await database.query(
+    await client.query(
       `update unicornio_questionnaire_results
        set reviewed_by_user_id = $2, reviewed_at = coalesce(reviewed_at, now()), updated_at = now()
        where id = any($1::text[])`,
       [resultIds, currentUser.id],
     );
   }
-  await writeAudit(currentUser.id, 'RESULTS_VIEWED', 'CAMPAIGN_STUDENT', `${campaignId}:${studentId}`, {
-    campaignId,
-    studentId,
-    resultCount: resultIds.length,
-    helpRequestedCount: review.rows.filter((row) => row.attempt_status === 'HELP_REQUESTED').length,
-    answerCount: answerRows.rows.length,
-  });
+  await client.query(`insert into unicornio_questionnaire_audit_logs
+    (id,actor_user_id,action,entity_type,entity_id,metadata,created_at)
+    values ($1,$2,'RESULTS_VIEWED','ALERT',$3,$4,now())`,[newId('qaudit'),currentUser.id,alert.id,{
+    campaignId,studentId,attemptId:alert.attempt_id,reason:alert.type,answerCount:answerRows.rows.length,
+  }]);
   const student = findUserById(studentId);
   return {
     student: student ? { id: student.id, name: student.name } : { id: studentId, name: 'Alumno no disponible' },
@@ -1763,13 +1761,13 @@ async function getStudentResult(campaignId, studentId, currentUser) {
       const clinical = row.result_encrypted_payload
         ? decryptQuestionnairePayload(
           row.result_encrypted_payload,
-          resultAad(row.attempt_id, campaign.id, studentId),
+          resultAad(row.attempt_id, campaignId, studentId),
         )
         : null;
       const answerItems = (answersByAttempt.get(row.attempt_id) || []).map((answerRow) => {
         const value = decryptQuestionnairePayload(
           answerRow.encrypted_payload,
-          answerAad(row.attempt_id, answerRow.question_number, campaign.id, studentId),
+          answerAad(row.attempt_id, answerRow.question_number, campaignId, studentId),
         );
         const question = row.questions.find((item) => item.number === answerRow.question_number);
         const option = (question?.options || row.response_scale).find((item) => item.value === value.value);
@@ -1795,7 +1793,7 @@ async function getStudentResult(campaignId, studentId, currentUser) {
         triggeredRules: clinical?.triggeredRules || [],
         pendingClinicalRules: clinical?.pendingClinicalRules || [],
         completion: clinical?.completion || {
-          status: row.attempt_status === 'HELP_REQUESTED' ? 'HELP_REQUESTED' : 'COMPLETE',
+          status: row.attempt_status,
           answeredCount: answerItems.length,
           totalQuestions: row.questions.length,
         },
@@ -1809,7 +1807,15 @@ async function getStudentResult(campaignId, studentId, currentUser) {
 
 async function listNotifications(currentUser) {
   ensureQuestionnairePilotAvailable();
-  const result = await database.query(
+  const result = currentUser.role === 'PROFESSIONAL' ? await database.query(
+    `select * from (select distinct on (n.alert_id) n.id,n.kind,n.title,n.body,
+        case when a.status <> 'RESOLVED' then n.href end as href,n.is_read,n.read_at,n.created_at
+      from unicornio_notifications n join unicornio_questionnaire_alerts a on a.id=n.alert_id
+      join unicornio_questionnaire_campaigns c on c.id=a.campaign_id
+      where n.recipient_user_id=$1 and coalesce(a.owner_professional_legacy_id,c.created_by_user_id)=$1
+        and c.group_id=any($2::text[]) order by n.alert_id,n.created_at desc,n.id) inbox
+      order by created_at desc limit 100`, [currentUser.id,professionalGroupIds(currentUser.id)],
+  ) : await database.query(
     `select id, kind, title, body, href, is_read, read_at, created_at
      from unicornio_notifications
      where recipient_user_id = $1
@@ -1874,6 +1880,7 @@ module.exports = {
   calculateDefinitionHash,
   selectDefinitionForStudent,
   ensureQuestionnairePilotAvailable,
+  professionalGroupIds,
   initializeQuestionnaireModule,
   listQuestionnaireDefinitions,
   createCampaign,

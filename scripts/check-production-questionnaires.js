@@ -71,6 +71,7 @@ async function main() {
     app.use('/api/users', require('../server/routes/users.routes').usersRouter);
     app.use('/api/territory', require('../server/routes/territory.routes').territoryRouter);
     app.use('/api/enrollment', require('../server/routes/enrollment.routes').enrollmentRouter);
+    app.use('/api/me/pending-alerts',require('../server/routes/professional-alerts.routes').professionalAlertsRouter);
     const { staffTabletsRouter,classroomRouter } = require('../server/routes/classroom-tablets.routes');
     app.use('/api/tabletas',staffTabletsRouter);
     app.use('/api/aula',classroomRouter);
@@ -83,6 +84,12 @@ async function main() {
       return response.body.data;
     }
     const initialCollections = (await setup.query('select name,data from unicornio_collections order by name')).rows;
+    function visibleAnswerCount(professional, attemptId) {
+      return database.runAsUser(identities.get(professional).id, async () => {
+        const { rows } = await database.query('select count(*)::int as n from unicornio_questionnaire_answers where attempt_id=$1', [attemptId]);
+        return rows[0].n;
+      }, {legacyUserId:professional});
+    }
     async function exercise({ professional, student, family, group }) {
       const catalog = await call(professional, 'get', '/questionnaire-definitions');
       assert.equal(catalog.definitions.length, 14);
@@ -112,9 +119,9 @@ async function main() {
       const resumed = await call(student, 'post', `/questionnaire-participants/${participant.id}/attempts`, {}, 201);
       assert.equal(resumed.answers.length, 1);
       await call(student, 'post', `/questionnaire-attempts/${attemptId}/submit`, {});
-      const reviewed = await call(professional, 'get', `/questionnaire-campaigns/${campaignId}/results/${identities.get(student).public_id}`);
-      assert.equal(reviewed.result.student.id, identities.get(student).public_id);
-      assert.equal(reviewed.result.results[0].answers.length, 1);
+      assert.deepEqual(Object.keys(participant.student), ['id']);
+      assert.equal(await visibleAnswerCount(professional, attemptId), 0);
+      await call(professional, 'get', `/questionnaire-campaigns/${campaignId}/results/${identities.get(student).public_id}`, undefined, 404);
       await call('11', 'get', `/questionnaire-campaigns/${campaignId}/results/${identities.get(student).public_id}`, undefined, 404);
     }
     const group = (await setup.query("select public_id from unicornio_groups where legacy_id='group-1'")).rows[0].public_id;
@@ -217,6 +224,30 @@ async function main() {
     const attemptPath = '/questionnaire-attempts/' + started.attempt.id;
     await call('3', 'put', attemptPath + '/answers', { questionNumber: 1, value: 'OFTEN' }, 400);
     await call('3', 'put', attemptPath + '/answers', { questionNumber: 1, value: 'YES' });
+    const pending = (await call('6', 'get', '/me/pending-alerts')).pending;
+    assert.deepEqual(Object.keys(pending).sort(), ['campaignId','id','receipt','total','type']);
+    assert.equal('/questionnaire-campaigns/' + pending.campaignId, campaignPath);
+    assert.equal(pending.type, 'AUTOMATED_SENTINEL');
+    const alertPath = '/questionnaire-alerts/' + pending.id;
+    for (const actor of ['1','2','3','5']) {
+      await call(actor, 'get', '/me/pending-alerts', undefined, 403);
+      await call(actor, 'get', alertPath + '/detail', undefined, 403);
+    }
+    await call('11', 'get', alertPath + '/detail', undefined, 404);
+    const inProgress = (await call('6', 'get', alertPath + '/detail')).result;
+    assert.equal(inProgress.student.id, identities.get('3').public_id);
+    assert.equal(inProgress.results[0].attemptStatus, 'IN_PROGRESS');
+    assert.equal(inProgress.results[0].answers.length, 1);
+    assert.equal(await visibleAnswerCount('6', started.attempt.id), 1);
+    const notice = (await call('6', 'get', '/notifications')).notifications.find((n) => n.href.includes(pending.id));
+    await call('6','post','/notifications/' + notice.id + '/read', {});
+    assert.equal((await call('6', 'get', '/me/pending-alerts')).pending.id, pending.id);
+    await Promise.all([1,2].map(() => call('6', 'post', alertPath + '/acknowledge', {receipt:pending.receipt})));
+    assert.equal((await call('6', 'get', '/me/pending-alerts')).pending, null);
+    assert.equal((await setup.query("select count(*)::int as n from unicornio_questionnaire_audit_logs where entity_id=$1 and action='ALERT_ACKNOWLEDGED'", [pending.id])).rows[0].n, 1);
+    const audit = (await setup.query("select * from unicornio_questionnaire_audit_logs where entity_id=$1 and action='RESULTS_VIEWED'",[pending.id])).rows[0];
+    assert.equal(audit.metadata.attemptId, started.attempt.id);
+    assert.equal(audit.entity_type, 'ALERT');
     await call('3', 'post', attemptPath + '/submit', {});
     const report = (await call('6', 'get', campaignPath + '/results/' + identities.get('3').public_id)).result.results[0];
     assert.equal(report.totalScore, 4);
@@ -255,8 +286,27 @@ async function main() {
     assert.equal(detail.questions.find((q) => q.kind==='SCORE').terms[1].label,'No');
     assert.equal(detail.questions.find((q) => q.kind==='SCORE').terms[0].mean,4);
     assert.equal((await setup.query("select count(*)::int as n from unicornio_questionnaire_audit_logs where action='QUARTERLY_REPORT_VIEWED' and entity_id=$1", [activeAlert.id])).rows[0].n,1);
+    const colleague = newUsers.PROFESSIONAL;
+    const membership = await setup.query(`insert into unicornio_group_assignments (user_id,group_id,role,is_primary)
+      select $1,id,'PROFESSIONAL',false from unicornio_groups where public_id=$2 returning id`,[colleague.id,group]);
+    await call(colleague.public_id,'get',alertPath+'/detail',undefined,404);
+    await call('6','post',alertPath+'/transfer',{targetProfessionalId:colleague.public_id,note:'Continúa la atención en el grupo.'});
+    await call('6','get',alertPath+'/detail',undefined,404);
+    const assigned = (await call(colleague.public_id,'get','/me/pending-alerts')).pending;
+    assert.equal(assigned.id,pending.id);
+    assert.equal((await call(colleague.public_id,'get',alertPath+'/detail')).result.results[0].answers.length,1);
+    await call(colleague.public_id,'post',alertPath+'/transfer',{targetProfessionalId:identities.get('6').public_id,note:'Retoma la atención en el grupo.'});
+    await call(colleague.public_id,'get',alertPath+'/detail',undefined,404);
+    await call('6','post',alertPath+'/acknowledge',{receipt:pending.receipt},404);
+    await setup.query('delete from unicornio_group_assignments where id=$1',[membership.rows[0].id]);
     await call('6','post','/questionnaire-alerts/'+activeAlert.id+'/resolve',{note:'Revisión finalizada.'});
     await call('6','get',personalPath,undefined,404);
+    if (pending.id !== activeAlert.id) {
+      await call('6','get','/questionnaire-alerts/'+activeAlert.id+'/detail',undefined,404);
+      await call('6','post',alertPath+'/resolve',{note:'Finalizado el seguimiento de la respuesta.'});
+    }
+    await call('6','get',alertPath+'/detail',undefined,404);
+    assert.equal(await visibleAnswerCount('6', started.attempt.id), 0);
     // Moves are tested through the same HTTP and non-owner database role as the other flows.
     const tree = await call('1', 'get', '/territory');
     const sourceCenter = tree.find((c) => c.groups.some((g) => g.id === group));
@@ -355,6 +405,14 @@ async function main() {
     await device(tabletB,'get','estado',undefined,403);
     await call('6','put',tabletPlan+'/asignacion',{...bind,number:12,code:(await device(tabletB,'post','preparar',{})).code});
     const ongoingAttempt = (await call('3', 'post', '/questionnaire-participants/' + ongoingParticipant.id + '/attempts', {}, 201)).attempt.id;
+    const helpPath = '/questionnaire-attempts/' + ongoingAttempt + '/help';
+    await Promise.all([1,2].map(() => call('3','post',helpPath,{})));
+    const helpAlert = (await call('6','get',ongoingPath+'/alerts')).alerts.find((item) => item.type === 'MANUAL_HELP');
+    assert.ok(helpAlert);
+    assert.deepEqual((await device(tabletB,'get','estado')).help,[{id:ongoingParticipant.id,received:false}]);
+    await call('6','post','/questionnaire-alerts/'+helpAlert.id+'/acknowledge',{receipt:helpAlert.receipt});
+    assert.deepEqual((await device(tabletB,'get','estado')).help,[{id:ongoingParticipant.id,received:true}]);
+    assert.equal((await setup.query("select count(*)::int as n from unicornio_questionnaire_audit_logs where entity_id=$1 and action='HELP_REQUESTED'",[ongoingAttempt])).rows[0].n,1);
     const transfer = { originCenter: sourceCenter.id, originGroup: group, centerId: targetCenter.id, groupId: targetGroup,
       revision: null, requestId: randomUUID(), date: today };
     await call('4', 'post', learnerPath + '/transfers', transfer, 404);
@@ -379,7 +437,7 @@ async function main() {
     await call('3', 'get', designer + '/audio/' + general.voices.sol, undefined, 404);
     assert.ok(!(await call('3', 'get', '/me/questionnaire-assignments')).assignments.some((a) => a.campaignId === ongoing.id));
     assert.deepEqual((await call('6', 'get', quarterlyPath + '&scope=group:' + group)).questions, beforeMove.questions);
-    assert.equal((await call('6', 'get', campaignPath + '/results/' + moved.id)).result.results[0].totalScore, 4);
+    await call('6', 'get', campaignPath + '/results/' + moved.id, undefined, 404);
     const future = (await setup.query("select ((now() at time zone 'Europe/Madrid')::date+3)::text as date")).rows[0].date;
     await call('1', 'post', learnerPath + '/transfers', { originCenter: targetCenter.id, originGroup: targetGroup,
       centerId: sourceCenter.id, groupId: group, requestId: randomUUID(), revision: moved.revision, date: future }, 201);

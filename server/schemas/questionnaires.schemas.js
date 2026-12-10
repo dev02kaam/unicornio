@@ -2,6 +2,7 @@ const { z } = require('zod');
 
 const opaqueIdSchema = z.string().trim().min(1).max(100);
 const emptyBodySchema = z.object({}).strict();
+const acknowledgeBodySchema = z.object({receipt:z.string().min(1).max(100).optional()}).strict();
 const alertIdParamsSchema = z.object({
   alertId: opaqueIdSchema,
 }).strict();
@@ -34,6 +35,7 @@ const alertResolutionBodySchema = z.object({
 }).strict();
 
 module.exports = {
+  acknowledgeBodySchema,
   opaqueIdSchema,
   emptyBodySchema,
   alertIdParamsSchema,

@@ -6,6 +6,7 @@ const reportApi = '/evaluation-design/reports';
 const reportAlert = new URLSearchParams(location.search).get('alert');
 const numberFormat = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
 let requestNumber = 0;
+let reviewedCampaign = null;
 
 function reportElement(tag, text) {
   const node = document.createElement(tag);
@@ -68,6 +69,7 @@ async function loadReport() {
     const path = reportAlert ? '/alerts/' + encodeURIComponent(reportAlert) : '/quarterly?' + query;
     const { data } = await apiRequest(reportApi + path);
     if (current !== requestNumber) return;
+    if (reportAlert) reviewedCampaign = data.campaignId;
     reportNode('report-status').textContent = reportAlert ? 'Seguimiento individual · ' + data.studentName + ' · ' + data.year : 'Informe agregado · ' + data.scope + ' · ' + data.year;
     reportNode('report-method').textContent = reportAlert
       ? 'La alerta asignada permite consultar el historial autorizado de este alumno en el centro y curso de la alerta. Esta consulta queda registrada.'
@@ -106,13 +108,32 @@ async function initializeReport() {
   } catch (error) { reportNode('report-status').textContent = getApiErrorMessage(error); }
 }
 if (reportAlert) {
-  // A restored history entry must check the alert again after a transfer or resolution.
-  window.addEventListener('pagehide', () => {
+  function clearReport(message) {
     requestNumber++;
+    reviewedCampaign = null;
     reportNode('report-content').hidden = true;
     reportNode('report-tables').replaceChildren();
-    reportNode('report-status').textContent = '';
-  });
+    reportNode('report-status').textContent = message;
+  }
+  let checking = false;
+  async function checkAccess() {
+    if (checking || !reviewedCampaign || document.hidden) return;
+    checking = true;
+    const version = requestNumber;
+    try {
+      const {data} = await apiRequest('/questionnaire-campaigns/' + encodeURIComponent(reviewedCampaign) + '/alerts', {companionSilent:true});
+      if (version === requestNumber && !data.alerts.some((alert) => alert.id === reportAlert && alert.canViewQuarterly)) {
+        clearReport('La alerta ya no está disponible.');
+      }
+    } catch (error) {
+      if (version === requestNumber) clearReport(getApiErrorMessage(error));
+    } finally { checking = false; }
+  }
+  setInterval(checkAccess, 5000);
+  window.addEventListener('focus', checkAccess);
+  window.addEventListener('offline', () => clearReport('Sin conexión. El seguimiento volverá a comprobarse al conectar.'));
+  window.addEventListener('online', loadReport);
+  window.addEventListener('pagehide', () => clearReport(''));
   window.addEventListener('pageshow', (event) => { if (event.persisted) loadReport(); });
 }
 initializeReport();

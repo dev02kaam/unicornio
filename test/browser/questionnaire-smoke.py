@@ -127,7 +127,7 @@ def main():
         professional_page.locator("#campaign-title").filter(has_text=CAMPAIGN_TITLE).wait_for()
 
         professional_page.locator(".participant-row").filter(
-            has_text="Alumno Unicornio"
+            has_text="ID 3"
         ).wait_for(timeout=15_000)
 
         family_context = browser.new_context(viewport={"width": 1024, "height": 900})
@@ -178,7 +178,7 @@ def main():
         student_page.locator("#help-view").wait_for(state="visible", timeout=15_000)
 
         professional_page.locator(".alert-item").filter(
-            has_text="Alumno Unicornio"
+            has_text="Solicitud manual de ayuda"
         ).wait_for(timeout=8_000)
         family_notice = family_page.locator(".notification-item").filter(
             has_text="Solicitud de ayuda recibida"

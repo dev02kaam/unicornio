@@ -36,7 +36,7 @@ async function campaignForOwner(client, actor, id, history = false) {
   return c;
 }
 
-const participantSelect = `select p.id,p.student_id,p.family_user_id,p.consent_id,p.status,v.short_title
+const participantSelect = `select p.id,p.student_id,p.family_user_id,p.consent_id,p.status,p.help_received_at,v.short_title
   from unicornio_questionnaire_participants p join unicornio_questionnaire_versions v on v.id=p.questionnaire_version_id
   where p.campaign_id=$1 and ($2::text is null or p.student_id=$2) and p.ineligible_reason is null
     and p.status in ('AVAILABLE','IN_PROGRESS','HELP_REQUESTED','SUBMITTED')`;
@@ -191,8 +191,8 @@ async function onDevice(deviceId, action, resource, body) {
       if (action === 'status') {
         const assignments = rows.filter(available).map((p) => ({ id:p.id, title:p.short_title, status:p.status,
           campaignStatus:c.status, liveExpiresAt:c.live_expires_at }));
-        return { state: c.status !== 'LIVE' ? 'WAITING' : assignments.length ? 'READY'
-          : rows.some((p) => p.status === 'HELP_REQUESTED') ? 'HELP' : 'FINISHED', assignments };
+        const help = rows.filter((p) => p.status==='HELP_REQUESTED').map((p) => ({id:p.id,received:Boolean(p.help_received_at)}));
+        return { state: c.status !== 'LIVE' ? 'WAITING' : assignments.length ? 'READY' : help.length ? 'HELP' : 'FINISHED', assignments, help };
       }
       if (c.status !== 'LIVE') throw unavailable();
       const user = { id:c.student_id, role:'STUDENT' };

@@ -207,8 +207,7 @@ def run(browser):
     student.locator("#answer-options input").last.check()
     student.locator("#next-question-button").click()
     expect(student.locator("#completion-view")).to_be_visible()
-    result = request(page, campaign_path + "/results/3")["result"]["results"][0]
-    assert result["totalScore"] == 3 and result["band"] is None
+    assert page.request.get(origin + "/api" + campaign_path + "/results/3").status == 404
     edit_button.click()
     page.locator("#audio-file").set_input_files(upload)
     page.locator("#save-question").click()

@@ -3534,3 +3534,32 @@ textarea:focus {
   }
 
 }
+
+#professional-alert {
+  position: fixed;
+  inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(390px, calc(100vw - 32px));
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid #ccc5dc;
+  border-left: 5px solid #5943a5;
+  border-radius: 12px;
+  background: #fff;
+  color: #251b39;
+  box-shadow: 0 4px 24px #251b3929;
+}
+
+#professional-alert[hidden] { display: none; }
+.professional-alert-title { font-size: 1.1rem; }
+.professional-alert-message, .professional-alert-error { margin: 6px 0 0; }
+.professional-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.professional-alert-actions .button { min-height: 44px; }
+#professional-alert .button.primary {
+  background: #49359a;
+  color: #fff;
+  border: 1px solid #392679;
+  box-shadow: none;
+}
+#professional-alert .button.primary:hover { background: #392679; }

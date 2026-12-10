@@ -150,7 +150,7 @@ async function listAlertsController(req, res, next) {
 
 async function acknowledgeAlertController(req, res, next) {
   try {
-    const alert = await acknowledgeAlert(req.params.alertId, req.user);
+    const alert = await acknowledgeAlert(req.params.alertId, req.user,req.body?.receipt);
     return sendSuccess(res, { alert }, 'Recepción confirmada.');
   } catch (error) {
     return next(error);
@@ -181,6 +181,7 @@ async function getResultController(req, res, next) {
       req.params.campaignId,
       req.params.studentId,
       req.user,
+      req.params.alertId,
     );
     return sendSuccess(res, { result }, 'Resultado cargado.');
   } catch (error) {

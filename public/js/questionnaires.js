@@ -109,15 +109,6 @@ function formatDate(value, options = {}) {
   }).format(new Date(value));
 }
 
-function initials(name) {
-  return String(name || 'A')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase();
-}
-
 function showPilotDisabled(error) {
   clearInterval(state.pollingTimer);
   professionalSurface.hidden = true;
@@ -294,25 +285,19 @@ function renderParticipants(participants) {
   }
   participantList.innerHTML = participants.map((participant) => {
     const meta = participantStatusMeta[participant.status] || { label: participant.status, tone: 'neutral' };
-    const canReviewAnswers = ['SUBMITTED', 'HELP_REQUESTED'].includes(participant.status);
-    const resultAction = canReviewAnswers
-      ? `<button class="text-action" type="button" data-result-student="${escapeMarkup(participant.student.id)}">${participant.status === 'HELP_REQUESTED' ? 'Ver respuestas' : 'Revisar resultado'}</button>`
-      : '<span class="muted-line">—</span>';
     const consent = participant.consentStatus
       ? 'Permiso · ' + ({ACCEPTED:'Autorizado',PENDING:'Pendiente de verificar',REVOKED:'Revocado',EXPIRED:'Caducado',REJECTED:'Rechazado'}[participant.consentStatus] || participant.consentStatus)
       : (participant.ineligibleReason ? `Motivo: ${participant.ineligibleReason}` : 'Sin consentimiento');
     return `
       <article class="participant-row">
         <div class="participant-person">
-          <span class="participant-avatar" aria-hidden="true">${escapeMarkup(initials(participant.student.name))}</span>
           <span>
-            <strong>${escapeMarkup(participant.student.name)}</strong>
+            <strong>ID ${escapeMarkup(participant.student.id)}</strong>
             <small>${escapeMarkup(participant.questionnaire?.title || 'Proceso de evaluación')}${participant.questionnaire?.ageRange ? ` · ${escapeMarkup(participant.questionnaire.ageRange)} años` : ''}</small>
             <small>${escapeMarkup(consent)}</small>
           </span>
         </div>
         <span class="participant-state" data-tone="${meta.tone}">${escapeMarkup(meta.label)}</span>
-        ${resultAction}
       </article>
     `;
   }).join('');
@@ -357,11 +342,11 @@ function renderAlerts() {
     );
     if (newAlerts.length > 0) {
       alertAnnouncer.textContent = newAlerts.length === 1
-        ? `Nueva alerta de ${newAlerts[0].student.name}: ${alertSeverityLabel(newAlerts[0].severity)}.`
+        ? 'Nueva alerta en la campaña.'
         : `${newAlerts.length} alertas nuevas en la campaña.`;
     } else if (updatedAlerts.length > 0) {
       alertAnnouncer.textContent = updatedAlerts.length === 1
-        ? `Se ha actualizado la alerta de ${updatedAlerts[0].student.name}.`
+        ? 'Se ha actualizado una alerta.'
         : `Se han actualizado ${updatedAlerts.length} alertas.`;
     }
   }
@@ -373,13 +358,14 @@ function renderAlerts() {
     return `
       <article class="alert-item" data-severity="${escapeMarkup(alert.severity)}">
         <div class="alert-item__heading">
-          <h3>${escapeMarkup(alert.student.name)}</h3>
+          <h3>ID ${escapeMarkup(alert.student.id)}</h3>
           <span class="state-badge" data-tone="${alert.severity === 'RED' ? 'danger' : 'warning'}" aria-label="Estado: ${escapeMarkup(statusLabel)}">${escapeMarkup(statusLabel)}</span>
         </div>
         <p>${escapeMarkup(alertTypeLabel(alert.type))}. <strong>${escapeMarkup(severityLabel)}.</strong> Requiere valoración humana.</p>
         <time datetime="${escapeMarkup(alert.createdAt)}">${escapeMarkup(formatDate(alert.createdAt, { withTime: true }))}</time>
         ${canAct ? `
           <div class="alert-item__actions">
+            <button class="text-action" type="button" data-review-alert="${escapeMarkup(alert.id)}">Ver identidad y respuestas</button>
             ${['OPEN', 'TRANSFERRED'].includes(alert.status) ? `<button class="text-action" type="button" data-alert-ack="${escapeMarkup(alert.id)}">Confirmar recepción</button>` : ''}
             ${alert.canViewQuarterly ? `<a class="text-action" href="/seguimiento-trimestral.html?alert=${encodeURIComponent(alert.id)}">Seguimiento individual</a>` : ''}
             <button class="text-action" type="button" data-alert-action="resolve" data-alert-id="${escapeMarkup(alert.id)}">Resolver</button>
@@ -414,6 +400,7 @@ async function loadMonitor({ silent = false } = {}) {
     return;
   }
   state.loadingMonitor = true;
+  const campaignId = state.selectedCampaignId;
   try {
     const [monitorResponse, alertsResponse] = await Promise.all([
       apiRequest(`/questionnaire-campaigns/${encodeURIComponent(state.selectedCampaignId)}/monitor`, {
@@ -423,10 +410,17 @@ async function loadMonitor({ silent = false } = {}) {
         companionSilent: silent,
       }),
     ]);
+    if (campaignId !== state.selectedCampaignId) return;
     state.monitor = monitorResponse.data;
     state.alerts = alertsResponse.data.alerts || [];
+    if (resultDialog.open && !state.alerts.some((a) => a.id === resultDialog.dataset.alert && a.status !== 'RESOLVED')) closeDialog(resultDialog);
     renderMonitor();
   } catch (error) {
+    if (campaignId !== state.selectedCampaignId) return;
+    if ([401,403,404].includes(error.status)) {
+      closeDialog(resultDialog);
+      state.alerts=[]; state.monitor=null; sessionMonitor.hidden=true;
+    }
     if (!handleApiError(error) && !silent) {
       sessionEmpty.hidden = false;
       sessionMonitor.hidden = true;
@@ -434,15 +428,18 @@ async function loadMonitor({ silent = false } = {}) {
     }
   } finally {
     state.loadingMonitor = false;
+    if (campaignId !== state.selectedCampaignId) loadMonitor();
   }
 }
 
 async function selectCampaign(campaignId) {
   if (state.selectedCampaignId !== campaignId) {
     state.alertSnapshot = null;
+    closeDialog(resultDialog);
   }
   state.selectedCampaignId = campaignId;
   const url = new URL(window.location.href);
+  if (url.searchParams.get('campaignId') !== campaignId) url.searchParams.delete('alertId');
   url.searchParams.set('campaignId', campaignId);
   history.replaceState(null, '', url);
   renderCampaigns();
@@ -698,13 +695,16 @@ async function runCampaignAction(action) {
   }
 }
 
-async function showResult(studentId) {
+async function showResult(alertId) {
+  resultDialog.dataset.alert = alertId;
+  resultDialogTitle.textContent = 'Detalle de la alerta';
   resultContent.innerHTML = '<p class="muted-line">Descifrando el resultado para revisión…</p>';
-  resultDialog.showModal();
+  if (!resultDialog.open) resultDialog.showModal();
   try {
     const response = await apiRequest(
-      `/questionnaire-campaigns/${encodeURIComponent(state.selectedCampaignId)}/results/${encodeURIComponent(studentId)}`,
+      `/questionnaire-alerts/${encodeURIComponent(alertId)}/detail`,
     );
+    if (!resultDialog.open || resultDialog.dataset.alert !== alertId) return;
     const result = response.data.result;
     resultDialogTitle.textContent = result.student.name;
     resultContent.innerHTML = `
@@ -722,12 +722,14 @@ async function showResult(studentId) {
           let completionStatus = 'complete';
           if (isHelpRequested) completionStatus = 'help-requested';
           else if (isPartial) completionStatus = 'partial';
+          else if (questionnaireResult.attemptStatus === 'IN_PROGRESS') completionStatus = 'in-progress';
           return `
           <section class="student-result-section" data-completion-status="${completionStatus}">
             <div class="student-result-section__heading">
               <div><span class="eyebrow">${escapeMarkup(questionnaireResult.ageRange)} años</span><h3>${escapeMarkup(questionnaireResult.questionnaireTitle)}</h3></div>
               ${isHelpRequested ? '<span class="state-badge" data-tone="danger">Ayuda solicitada</span>' : ''}
               ${!isHelpRequested && isPartial ? '<span class="state-badge" data-tone="neutral">Envío parcial</span>' : ''}
+              ${completionStatus === 'in-progress' ? '<span class="state-badge" data-tone="neutral">Evaluación en curso</span>' : ''}
             </div>
             ${isHelpRequested ? `
               <p class="result-context-note">El alumno pidió ayuda antes de enviar. Se muestran las respuestas que quedaron guardadas hasta ese momento.</p>
@@ -764,7 +766,7 @@ async function showResult(studentId) {
       </div>
     `;
   } catch (error) {
-    resultContent.innerHTML = `<p class="inline-status">${escapeMarkup(getApiErrorMessage(error))}</p>`;
+    if (resultDialog.open && resultDialog.dataset.alert === alertId) resultContent.textContent=getApiErrorMessage(error);
   }
 }
 
@@ -841,12 +843,14 @@ function openAlertAction(kind, alertId) {
 }
 
 async function acknowledgeAlert(alertId) {
+  const alert=state.alerts.find((a) => a.id===alertId);
+  if (!alert) return;
   try {
     await apiRequest(`/questionnaire-alerts/${encodeURIComponent(alertId)}/acknowledge`, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({receipt:alert.receipt}),
     });
-    await loadMonitor();
+    window.dispatchEvent(new Event('unicornio:alert-updated'));
   } catch (error) {
     window.alert(getApiErrorMessage(error));
   }
@@ -873,7 +877,7 @@ async function submitAlertAction(event) {
       }),
     });
     closeDialog(alertActionDialog);
-    await loadMonitor();
+    window.dispatchEvent(new Event('unicornio:alert-updated'));
   } catch (error) {
     alertActionStatus.textContent = getApiErrorMessage(error);
   } finally {
@@ -912,6 +916,7 @@ async function initialize() {
       state.families = definitionsResponse?.data?.families || [];
       state.definitions = definitionsResponse?.data?.definitions || [];
       professionalSurface.hidden = false;
+      const requestedAlert = new URLSearchParams(location.search).get('alertId');
       const requestedCampaign = new URLSearchParams(window.location.search).get('campaignId');
       const requested = state.campaigns.find((item) => item.id === requestedCampaign);
       if (requested && !campaignMatchesStatus(requested, state.campaignStatusFilter)) {
@@ -924,6 +929,14 @@ async function initialize() {
       const selected = requested || filteredCampaigns()[0] || state.campaigns[0];
       if (selected) {
         await selectCampaign(selected.id);
+        const alertId = requestedAlert;
+        if (alertId && requested && state.alerts.some((alert) => alert.id === alertId && alert.status !== 'RESOLVED')) {
+          await showResult(alertId);
+        } else if (alertId) {
+          document.getElementById('unavailable-alert').hidden = false;
+        }
+      } else if (new URLSearchParams(location.search).has('alertId')) {
+        document.getElementById('unavailable-alert').hidden = false;
       }
       await pollNotifications({ silent: true });
       startPolling();
@@ -955,14 +968,18 @@ campaignActions?.addEventListener('click', (event) => {
   }
 });
 
-participantList?.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-result-student]');
-  if (button) {
-    showResult(button.dataset.resultStudent);
-  }
+resultDialog?.addEventListener('close',() => {
+  delete resultDialog.dataset.alert;
+  resultDialogTitle.textContent='Detalle de la alerta';
+  resultContent.replaceChildren();
 });
+window.addEventListener('offline',() => closeDialog(resultDialog));
+window.addEventListener('pagehide',() => closeDialog(resultDialog));
+window.addEventListener('unicornio:alert-updated',() => loadMonitor({silent:true}));
 
 alertList?.addEventListener('click', (event) => {
+  const review = event.target.closest('[data-review-alert]');
+  if (review) { showResult(review.dataset.reviewAlert); return; }
   const acknowledgeButton = event.target.closest('[data-alert-ack]');
   if (acknowledgeButton) {
     acknowledgeAlert(acknowledgeButton.dataset.alertAck);

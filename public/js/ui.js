@@ -1,3 +1,4 @@
+/* global sessionReady, getTokenRole, refreshSession */
 const modalState = new WeakMap();
 const modalBackgroundState = new WeakMap();
 const modalSelector = '.modal:not([hidden]), .profile-modal:not([hidden])';
@@ -1208,3 +1209,28 @@ document.addEventListener('click', (event) => {
     }
   }
 });
+
+if (typeof sessionReady !== 'undefined' && !['/', '/index.html', '/login.html', '/aula.html',
+  '/preparar-tableta.html', '/questionnaire.html'].includes(location.pathname)) {
+  let loading = false;
+  const loadProfessionalAlerts = async () => {
+    if (loading || !navigator.onLine || document.getElementById('professional-alert')) return;
+    loading = true;
+    try {
+      await sessionReady.catch(() => refreshSession());
+      if (getTokenRole() !== 'PROFESSIONAL') return;
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = '/js/professional-alerts.js';
+        script.onload = resolve;
+        script.onerror = () => { script.remove(); reject(new Error('Aviso no disponible')); };
+        document.head.append(script);
+      });
+    } catch {
+      // Reintentar si la sesión o el módulo no llegaron a cargarse durante la desconexión.
+      if (navigator.onLine) setTimeout(loadProfessionalAlerts, 4000);
+    } finally { loading = false; }
+  };
+  window.addEventListener('online', loadProfessionalAlerts);
+  loadProfessionalAlerts();
+}

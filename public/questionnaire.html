@@ -153,27 +153,7 @@
                 Volver a escuchar la pregunta
               </button>
 
-              <button
-                id="help-button"
-                class="help-button"
-                type="button"
-                aria-label="Pedir ayuda con mi compañero Unicornio"
-              >
-                <span class="help-button__avatar" aria-hidden="true">
-                  <img
-                    data-companion-image
-                    src="/assets/companions/luna/avatar-v2.png"
-                    alt=""
-                    width="48"
-                    height="48"
-                  />
-                </span>
-                <span class="help-button__copy">
-                  <strong><span data-companion-name>Tu compañero</span> está contigo</strong>
-                  <small>Si algo te preocupa, podéis pedir ayuda juntos.</small>
-                </span>
-                <span class="help-button__action" aria-hidden="true">Pedir ayuda <span>→</span></span>
-              </button>
+
             </aside>
           </div>
         </form>
@@ -204,7 +184,8 @@
         <div id="help-view-mark" class="help-view__mark" aria-hidden="true">✓</div>
         <span id="help-view-eyebrow" class="eyebrow">Has pedido ayuda</span>
         <h1>Has sido muy valiente</h1>
-        <p id="help-view-message">No pasa nada. Has hecho bien en contarlo. Ahora el profesional se hará cargo de escucharte y acompañarte.</p>
+        <p id="help-view-message">Tu petición de ayuda ha quedado registrada. Puedes acercarte al profesional que está contigo.</p>
+        <p id="help-receipt" role="status"></p>
         <p id="help-delivery-warning" class="help-delivery-warning" role="alert" hidden></p>
         <div class="help-reassurance">
           <strong>Unicornio se queda contigo</strong>
@@ -213,6 +194,12 @@
         <button id="retry-help-button" class="button secondary" type="button" hidden>Volver a pedir ayuda</button>
       </section>
     </main>
+    <div class="runner-help-dock" id="runner-help-dock" hidden>
+      <button id="help-button" class="runner-help-button" type="button" aria-haspopup="dialog">
+        <img data-companion-image src="/assets/companions/luna/avatar-v2.png" alt="" width="34" height="34">
+        Pedir ayuda
+      </button>
+    </div>
 
     <dialog id="finish-dialog" class="pilot-dialog finish-dialog" aria-labelledby="finish-dialog-title">
       <div class="dialog-heading">

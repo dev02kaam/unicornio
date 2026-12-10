@@ -1,14 +1,12 @@
 const { randomUUID } = require('node:crypto');
 const { database } = require('../config/database');
-const { getUserGroupAssignments } = require('../utils/organization.helpers');
 const { territoryPath } = require('../utils/territory');
 const { findUserById } = require('./users.service');
 const { AppError } = require('../utils/errors');
-const { answerAad, resultAad } = require('./questionnaires.service');
+const { answerAad, resultAad, professionalGroupIds: groupIds } = require('./questionnaires.service');
 const { decryptQuestionnairePayload } = require('./questionnaire-crypto.service');
 const { compareQuarters, minimumStudents } = require('./quarterly-comparison');
 
-const groupIds = (actor) => getUserGroupAssignments(actor).map((a) => a.groupId);
 const unavailable = () => new AppError('Informe no disponible en tu ámbito de acceso.', 404);
 
 async function territories(actor, executor) {
@@ -55,6 +53,8 @@ const published = `join unicornio_evaluation_processes ep on ep.published_id=cv.
 const projection = 'c.group_id, ep.term, v.id as version_id, ep.title, v.questions';
 
 async function readAttempts(client, conditions, params) {
+  // Only these scoped report transactions may read the other attempts needed for comparisons.
+  await client.query("select set_config('app.quarterly_report_read','on',true)");
   const { rows } = await client.query(`select p.questionnaire_version_id as version_id, p.student_id,
       coalesce((select u.public_id::text from unicornio_users u where u.id=p.student_user_uuid
         or (p.student_user_uuid is null and u.legacy_id=p.student_id)),p.student_id) as learner, c.group_id, c.id as campaign_id,
@@ -113,7 +113,7 @@ const assignedAlert = ` from unicornio_questionnaire_alerts a
 async function individual(actor, alertId) {
   return database.transaction(async (client) => {
     const groups = groupIds(actor);
-    const anchor = (await client.query('select p.student_id, c.center_id, y.id, y.name ' + assignedAlert
+    const anchor = (await client.query('select p.student_id, c.id as campaign_id, c.center_id, y.id, y.name ' + assignedAlert
       + ' and a.id=$3 for share of a', [actor, groups, alertId])).rows[0];
     if (!anchor) throw unavailable();
     // The active alert opens this learner's history in the same year and center.
@@ -139,7 +139,7 @@ async function individual(actor, alertId) {
     await client.query(`insert into unicornio_questionnaire_audit_logs
       (id,actor_user_id,action,entity_type,entity_id,metadata,created_at)
       values ($1,$2,'QUARTERLY_REPORT_VIEWED','ALERT',$3,$4,now())`, [randomUUID(), actor, alertId, { attempts: ids }]);
-    return { year: anchor.name, studentName: findUserById(anchor.student_id)?.name || 'Alumno de la alerta',
+    return { year: anchor.name, campaignId: anchor.campaign_id, studentName: findUserById(anchor.student_id)?.name || 'Alumno de la alerta',
       ...compareQuarters(definitions.rows, attempts, new Set(groups), true) };
   });
 }

@@ -160,14 +160,14 @@ test('el historial de campañas se puede buscar y filtrar sin borrar su trazabil
 test('una solicitud de ayuda permite revisar respuestas guardadas sin calcular puntuación', () => {
   const client = read('public/js/questionnaires.js');
   const service = read('server/services/questionnaires.service.js');
-  assert.match(client, /\['SUBMITTED', 'HELP_REQUESTED'\]\.includes\(participant\.status\)/);
+  assert.match(client, /data-review-alert/);
   assert.match(client, /Ayuda solicitada/);
   assert.match(client, /Respuestas guardadas/);
   assert.match(client, /Sin calcular/);
   assert.match(client, /<details\$\{isHelpRequested \? ' open' : ''\}>/);
   assert.match(service, /left join unicornio_questionnaire_results r on r\.attempt_id = a\.id/);
-  assert.match(service, /\(r\.id is not null or a\.status = 'HELP_REQUESTED'\)/);
-  assert.match(service, /status: row\.attempt_status === 'HELP_REQUESTED' \? 'HELP_REQUESTED' : 'COMPLETE'/);
+  assert.match(service, /p\.id=\$3 and a\.id=\$4/);
+  assert.match(service, /status: row\.attempt_status,/);
 });
 
 test('la transferencia de alertas exige y envía un profesional de destino', () => {

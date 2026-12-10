@@ -9,6 +9,7 @@ const completionView = document.getElementById('completion-view');
 const completionMessage = document.getElementById('completion-message');
 const helpView = document.getElementById('help-view');
 const helpViewMessage = document.getElementById('help-view-message');
+const helpReceipt = document.getElementById('help-receipt');
 const questionForm = document.getElementById('question-form');
 const questionText = document.getElementById('question-text');
 const answerOptions = document.getElementById('answer-options');
@@ -59,6 +60,9 @@ const QUESTION_AUDIO_ASSETS = Object.freeze({
 
 const state = {
   assignments: [],
+  helpParticipantId: null,
+  helpRegistered: false,
+  helpConfirmed: false,
   attempt: null,
   definition: null,
   answers: new Map(),
@@ -119,6 +123,7 @@ function showOnly(element) {
     questionCompanionAudio?.pause();
   }
   document.body.classList.toggle('questionnaire-running', element === runnerView);
+  document.getElementById('runner-help-dock').hidden = element !== runnerView;
 }
 
 function showGate(message) {
@@ -370,6 +375,10 @@ async function startAttempt(participantId) {
     });
     const data = response.data;
     state.attempt = data.attempt;
+    history.replaceState({ ...history.state, questionnaireParticipant: participantId }, '');
+    state.helpParticipantId = null;
+    state.helpRegistered = false;
+    state.helpConfirmed = false;
     state.definition = data.definition;
     state.answers = new Map((data.answers || []).map((answer) => [answer.questionNumber, answer.value]));
     state.pendingAnswers = new Map();
@@ -590,9 +599,27 @@ async function goPrevious() {
   renderQuestion({ autoplay: false });
 }
 
+function showRegisteredHelp(participantId, received) {
+  const alreadyConfirmed = state.helpParticipantId === participantId && state.helpConfirmed;
+  state.helpParticipantId = participantId;
+  state.helpRegistered = true;
+  state.helpConfirmed = Boolean(received || alreadyConfirmed);
+  if (!retryHelpButton.hidden) helpDeliveryWarning.hidden = true;
+  retryHelpButton.hidden = true;
+  helpViewMark.textContent = '✓';
+  helpViewEyebrow.textContent = 'Has pedido ayuda';
+  helpViewMessage.textContent = 'Tu petición de ayuda ha quedado registrada. Puedes acercarte al profesional que está contigo.';
+  const message = state.helpConfirmed
+    ? 'El profesional ha confirmado que ha recibido tu petición.'
+    : 'Pendiente de confirmación del profesional.';
+  if (helpReceipt.textContent !== message) helpReceipt.textContent = message;
+  if (helpView.hidden) showOnly(helpView);
+}
+
 async function requestHelp() {
   confirmHelpButton.disabled = true;
   retryHelpButton.disabled = true;
+  state.helpParticipantId = state.attempt.participantId;
 
   helpDialogStatus.textContent = 'Guardando tus respuestas y avisando al profesional…';
   let saveError = null;
@@ -613,16 +640,12 @@ async function requestHelp() {
       method: 'POST',
       body: '{}',
     });
-    helpViewMark.textContent = '✓';
-    helpViewEyebrow.textContent = 'Has pedido ayuda';
-    helpViewMessage.textContent = 'No pasa nada. Has hecho bien en contarlo. Ahora el profesional se hará cargo de escucharte y acompañarte.';
+    helpDialog.close();
+    showRegisteredHelp(state.helpParticipantId, false);
     helpDeliveryWarning.hidden = !saveError;
     helpDeliveryWarning.textContent = saveError
-      ? 'El aviso se ha enviado, pero la última respuesta no pudo guardarse. El profesional podrá ayudarte igualmente.'
+      ? 'No hemos podido confirmar que se guardara la última respuesta.'
       : '';
-    retryHelpButton.hidden = true;
-    helpDialog.close();
-    showOnly(helpView);
     setCompanionSupport(
       'Has sido muy valiente. Me quedo aquí contigo.',
       'reassuring',
@@ -630,10 +653,12 @@ async function requestHelp() {
     );
   } catch (error) {
     if (classroomMode && [401, 403].includes(error.status)) return handleError(error);
+    if (state.helpRegistered) { helpDialog.close(); return; }
     helpViewMark.textContent = 'i';
     helpViewEyebrow.textContent = 'Seguimos contigo';
     helpViewMessage.textContent = 'No has hecho nada mal. Acércate al profesional que está contigo para que pueda escucharte.';
-    helpDeliveryWarning.textContent = 'El aviso no ha podido salir. Puedes volver a pedir ayuda.';
+    helpReceipt.textContent = '';
+    helpDeliveryWarning.textContent = 'No hemos podido confirmar el envío. Acércate al profesional o vuelve a intentarlo.';
     helpDeliveryWarning.hidden = false;
     retryHelpButton.hidden = false;
     helpDialog.close();
@@ -665,12 +690,12 @@ async function initialize() {
   try {
     const response = await apiRequest('/me/questionnaire-assignments');
     state.assignments = response.data.assignments || [];
-    const participantId = new URLSearchParams(window.location.search).get('participantId');
+    const participantId = new URLSearchParams(window.location.search).get('participantId') || history.state?.questionnaireParticipant;
     const requested = state.assignments.find((assignment) => assignment.id === participantId);
     if (requested && requested.id === currentAssignment()?.id) {
       await startAttempt(requested.id);
     } else if (requested?.status === 'HELP_REQUESTED') {
-      showOnly(helpView);
+      showRegisteredHelp(requested.id, requested.helpReceived);
     } else {
       renderAssignments();
     }
@@ -681,6 +706,21 @@ async function initialize() {
   } finally {
     if (getToken()) setBodyReady();
   }
+  let readingReceipt = false;
+  async function refreshReceipt() {
+    if (readingReceipt || document.hidden || !navigator.onLine || helpView.hidden || !state.helpParticipantId || state.helpConfirmed) return;
+    readingReceipt = true;
+    try {
+      const {data} = await apiRequest('/me/questionnaire-assignments', {companionSilent: true});
+      const assignment = data.assignments.find((entry) => entry.id === state.helpParticipantId);
+      if (assignment?.status === 'HELP_REQUESTED') showRegisteredHelp(assignment.id, assignment.helpReceived);
+    } catch (error) {
+      if (error.status === 401) handleError(error);
+    } finally { readingReceipt = false; }
+  }
+  setInterval(refreshReceipt, 4000);
+  window.addEventListener('online', refreshReceipt);
+  document.addEventListener('visibilitychange', refreshReceipt);
 }
 
 async function initializeClassroom() {
@@ -705,8 +745,10 @@ async function initializeClassroom() {
       const { data } = await apiRequest('/aula/estado');
       const previous = currentAssignment()?.id;
       state.assignments = data.assignments;
+      const receipt = data.help?.find((entry) => entry.id === (state.helpParticipantId || state.attempt?.participantId || history.state?.questionnaireParticipant))
+        || (data.state === 'HELP' && data.help?.[0]);
       if (data.state === 'WAITING') showGate('El profesional abrirá la evaluación en unos momentos.');
-      else if (data.state === 'HELP') showOnly(helpView);
+      else if (receipt) showRegisteredHelp(receipt.id, receipt.received);
       else if (data.state === 'FINISHED') {
         if (completionView.hidden) showCompletion({message:'Tus respuestas ya están guardadas.'});
         next.hidden = true;
@@ -719,6 +761,7 @@ async function initializeClassroom() {
   }
   await refresh();
   setInterval(() => { if (!document.hidden) refresh(); },4000);
+  window.addEventListener('online',refresh);
   document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
   window.addEventListener('pageshow',(event) => { if (event.persisted) location.reload(); });
 }

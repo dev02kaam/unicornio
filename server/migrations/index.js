@@ -37,6 +37,7 @@ const migrations = [
   require('./019-classroom-tablets'),
   require('./020-enrollment'),
   require('./021-external-permission-source'),
+  require('./022-professional-alert-reviews'),
 ];
 
 const expectedMigrationIds = Object.freeze(migrations.map((migration) => migration.id));

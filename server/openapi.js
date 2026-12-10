@@ -13,6 +13,7 @@ const {
   campaignCreateBodySchema,
   answerBodySchema,
   alertResolutionBodySchema,
+  acknowledgeBodySchema,
   alertTransferBodySchema,
 } = require('./schemas/questionnaires.schemas');
 const { ownProfileBodySchema } = require('./schemas/users.schemas');
@@ -50,6 +51,7 @@ const schemas = {
   InvitationAccept: invitationAcceptBodySchema,
   CampaignCreate: campaignCreateBodySchema,
   Answer: answerBodySchema,
+  AlertReceipt: acknowledgeBodySchema,
   AlertResolution: alertResolutionBodySchema,
   AlertTransfer: alertTransferBodySchema,
   OwnProfile: ownProfileBodySchema,
@@ -157,6 +159,11 @@ const openApiDocument = Object.freeze({
     '/users/me/profile': { patch: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('OwnProfile'), responses: { 200: { description: 'Perfil seguro actualizado' } } } },
     '/questionnaire-campaigns': { post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('CampaignCreate'), responses: { 201: { description: 'Campana creada' } } } },
     '/questionnaire-attempts/{attemptId}/answers': { put: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('Answer'), responses: { 200: { description: 'Respuesta cifrada guardada' } } } },
+    '/me/pending-alerts': { get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Siguiente alerta pendiente de confirmación, sin datos personales' } } } },
+    '/questionnaire-alerts/{alertId}/detail': { parameters: [{ name: 'alertId', in: 'path', required: true, schema: { type: 'string' } }],
+      get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Consulta auditada del intento asociado a la alerta' }, 404: { description: 'Alerta no disponible' } } } },
+    '/questionnaire-alerts/{alertId}/acknowledge': { parameters: [{ name: 'alertId', in: 'path', required: true, schema: { type: 'string' } }],
+      post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('AlertReceipt'), responses: { 200: { description: 'Recepción confirmada' }, 404: { description: 'Asignación no vigente' } } } },
     '/questionnaire-alerts/{alertId}/resolve': { post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('AlertResolution'), responses: { 200: { description: 'Alerta resuelta' } } } },
     '/questionnaire-alerts/{alertId}/transfer': { post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('AlertTransfer'), responses: { 200: { description: 'Propiedad transferida' } } } },
   },
