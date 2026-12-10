@@ -49,7 +49,6 @@ function errorMiddleware(error, req, res, _next) {
     event: statusCode === 429 ? 'REQUEST_RATE_LIMITED' : 'REQUEST_REJECTED',
     requestId: req.id,
     method: req.method,
-    path: req.path,
     statusCode,
     errorCode: error.code || error.type || error.name,
   };

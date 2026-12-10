@@ -305,15 +305,27 @@ async function loadProfile() {
   }
 
   let context = currentUser.context || {};
-  if (role === 'FAMILY' && context.children?.length > 1) {
-    const children = context.children;
+  if (role === 'FAMILY') {
+    const children = context.children || [];
     const selected = new URLSearchParams(location.search).get('alumno');
-    context = children.find((c) => c.linkedStudent.id === selected) || children[0];
+    context = (selected ? children.find((c) => c.linkedStudent.id === selected) : children[0]) || {};
     const select = document.getElementById('family-child');
     select.replaceChildren(...children.map((c) => new Option(c.linkedStudent.name,c.linkedStudent.id)));
-    select.value = context.linkedStudent.id;
-    document.getElementById('family-child-field').hidden = false;
+    select.value = context.linkedStudent?.id || '';
+    document.getElementById('family-child-field').hidden = children.length < 2 && (!children.length || Boolean(context.linkedStudent));
     select.onchange = () => { location.href = '/child.html?alumno=' + encodeURIComponent(select.value); };
+    if (selected && !context.linkedStudent) {
+      childTitle.textContent = 'Mis hijos';
+      childSummaryName.textContent = 'Ficha no disponible';
+      childSummaryNote.textContent = '';
+      setMessage(childStatusBanner, 'Esta ficha ya no está disponible para tu cuenta.', true);
+      return { currentUser, targetStudent: null };
+    }
+    if (context.linkedStudent) {
+      for (const link of document.querySelectorAll('a[href="/consents.html"]')) {
+        link.href = '/consents.html?alumno=' + encodeURIComponent(context.linkedStudent.id);
+      }
+    }
   }
   const targetStudent = role === 'FAMILY' ? context.linkedStudent : currentUser;
 
@@ -335,9 +347,9 @@ async function loadProfile() {
     childRoleBadge.textContent = role === 'STUDENT' ? 'Tu espacio' : getRoleLabel(role);
   }
   if (childTitle) {
-    childTitle.textContent = role === 'FAMILY' ? 'Mi hijo/a' : 'Sobre mí';
+    childTitle.textContent = role === 'FAMILY' ? 'Mis hijos' : 'Sobre mí';
   }
-  document.title = `${role === 'FAMILY' ? 'Mi hijo/a' : 'Sobre mí'} | Proyecto Unicornio`;
+  document.title = `${role === 'FAMILY' ? targetStudent.name : 'Sobre mí'} | Proyecto Unicornio`;
   if (childHeroCopy) {
     childHeroCopy.textContent = role === 'FAMILY'
       ? 'Consulta el perfil completo de tu hijo/a, su centro, su grupo y los consentimientos relacionados.'
@@ -404,7 +416,7 @@ async function loadProfile() {
 
   const [assignmentsResponse, consentsResponse] = await Promise.all([
     apiRequest(`/users/${targetStudent.id}/assignments`),
-    apiRequest('/consents'),
+    apiRequest('/consents?studentId=' + encodeURIComponent(targetStudent.id)),
   ]);
 
   const consentSummary = buildConsentSummary(consentsResponse.data.consents || [], targetStudent.id);

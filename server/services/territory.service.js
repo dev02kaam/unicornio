@@ -3,6 +3,7 @@ const { database } = require('../config/database');
 const { env } = require('../config/env');
 const { loadOrganizationCollections, loadRosterConsents } = require('../repositories/dashboard-read.repository');
 const { summarizeRosterPermissions } = require('../utils/roster-permissions');
+const { familyStudentIds } = require('../models/user.model');
 const { territoryPath } = require('../utils/territory');
 const { AppError } = require('../utils/errors');
 
@@ -65,12 +66,12 @@ function setLocation(id, location) {
 }
 
 async function demoRosterConsents(client, state, group, students) {
-  const families = new Map(state.users.filter((u) => u.isActive && u.role === 'FAMILY').map((u) => [u.id, u.linkedStudentId]));
+  const families = new Map(state.users.filter((u) => u.isActive && u.role === 'FAMILY').map((u) => [u.id, new Set(familyStudentIds(u))]));
   const { rows } = await client.query('select id from unicornio_questionnaire_campaigns where group_id=$1 and center_id=$2',
     [group.id, group.centerId]);
   const campaigns = new Set(rows.map((c) => c.id));
   const records = state.consents.filter((c) => c.centerId === group.centerId && students.has(c.studentId)
-    && families.get(c.familyUserId) === c.studentId && (!c.campaignId || campaigns.has(c.campaignId)));
+    && families.get(c.familyUserId)?.has(c.studentId) && (!c.campaignId || campaigns.has(c.campaignId)));
   return { records, activeVersions: new Set(state.legalTextVersions.filter((v) => v.isActive).map((v) => v.id)) };
 }
 

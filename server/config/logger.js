@@ -4,7 +4,7 @@ const pinoHttp = require('pino-http');
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function createLogger(config) {
+function createLogger(config, destination) {
   return pino({
     level: config.nodeEnv === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
     base: undefined,
@@ -27,11 +27,11 @@ function createLogger(config) {
       ],
       censor: '[REDACTED]',
     },
-  });
+  }, destination);
 }
 
-function createRequestLogger(config) {
-  const logger = createLogger(config);
+function createRequestLogger(config, destination) {
+  const logger = createLogger(config, destination);
   return pinoHttp({
     logger,
     genReqId(req, res) {
@@ -44,7 +44,7 @@ function createRequestLogger(config) {
     },
     serializers: {
       req(req) {
-        return { id: req.id, method: req.method, url: req.url };
+        return { id: req.id, method: req.method };
       },
       res(res) {
         return { statusCode: res.statusCode };

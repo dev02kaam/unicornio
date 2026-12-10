@@ -122,11 +122,10 @@
             <input id="user-birth-date" type="date" name="birthDate" />
             <small class="field-note">Obligatoria para alumnos. Se usa para calcular edad por fases.</small>
           </label>
-          <label id="user-student-field" hidden>
-            <span>Estudiante vinculado</span>
-            <select id="user-student" name="linkedStudentId"></select>
-            <small class="field-note">Solo para familias.</small>
-          </label>
+          <fieldset id="user-student-field" hidden>
+            <legend>Hijos vinculados</legend>
+            <div id="user-student" class="family-student-options"></div>
+          </fieldset>
           <p id="user-form-error" class="error" hidden></p>
           <p id="user-form-success" class="success" hidden></p>
           <div class="modal__footer">

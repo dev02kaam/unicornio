@@ -1,9 +1,11 @@
-function sanitizeUser(user, { includePreferences = false } = {}) {
+function sanitizeUser(user, { includePreferences = false, includeFamilyLinks = false } = {}) {
   if (!user) {
     return null;
   }
 
   const { passwordHash, unicornGender, linkedStudentIds, ...publicUser } = user;
+  if (user.role === 'FAMILY' && !includeFamilyLinks && !includePreferences) delete publicUser.linkedStudentId;
+  if (includeFamilyLinks && user.role === 'FAMILY') publicUser.linkedStudentIds = familyStudentIds(user);
   return includePreferences
     ? { ...publicUser, ...(linkedStudentIds ? { linkedStudentIds } : {}), unicornGender: unicornGender ?? null }
     : publicUser;
@@ -20,6 +22,7 @@ function createUserModel(input) {
     schoolId: input.schoolId ?? null,
     groupId: input.groupId ?? null,
     linkedStudentId: input.linkedStudentId ?? null,
+    ...(input.linkedStudentIds ? { linkedStudentIds: input.linkedStudentIds } : {}),
     birthDate: input.birthDate ?? null,
     ageRange: input.ageRange ?? null,
     unicornGender: input.unicornGender ?? null,
@@ -32,4 +35,14 @@ function familyStudentIds(user) {
   return [...new Set([user?.linkedStudentId, ...(user?.linkedStudentIds || [])].filter(Boolean))];
 }
 
-module.exports = { sanitizeUser, createUserModel, familyStudentIds };
+function editedFamilyStudentIds(input, previous = []) {
+  if (input.linkedStudentIds !== undefined) return [...new Set(input.linkedStudentIds)];
+  if (input.linkedStudentId !== undefined) return [...new Set([input.linkedStudentId, ...previous.slice(1)].filter(Boolean))];
+  return previous;
+}
+
+function familyLinksMatch(previous, expected) {
+  return expected === undefined || (previous.length === expected.length && previous.every((id) => expected.includes(id)));
+}
+
+module.exports = { sanitizeUser, createUserModel, familyStudentIds, editedFamilyStudentIds, familyLinksMatch };

@@ -3,6 +3,8 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 let currentSessionUser = null;
 let currentCsrfToken = null;
+let sessionDeadline = 0;
+let sessionExpiryTimer;
 
 const appLoadingState = {
   sessionReady: false,
@@ -131,6 +133,8 @@ function setRememberSession() {
 function clearToken() {
   currentSessionUser = null;
   currentCsrfToken = null;
+  sessionDeadline = 0;
+  clearTimeout(sessionExpiryTimer);
   delete document.documentElement.dataset.userRole;
 }
 
@@ -162,6 +166,7 @@ async function refreshSession() {
     });
     const payload = await parseApiResponse(response);
     setSessionUser(payload.data?.user);
+    scheduleSessionCheck(response);
     return currentSessionUser;
   } catch (error) {
     if (error.status !== 401) throw error;
@@ -170,10 +175,43 @@ async function refreshSession() {
   }
 }
 
+function scheduleSessionCheck(response) {
+  const remaining = response.headers.get('X-Session-Remaining-Ms');
+  if (!currentSessionUser || remaining === null || !Number.isFinite(Number(remaining))) return;
+  clearTimeout(sessionExpiryTimer);
+  sessionDeadline = Date.now() + Number(remaining);
+  sessionExpiryTimer = setTimeout(checkExpiredSession, Math.max(1, Number(remaining) + 1));
+}
+
+async function checkExpiredSession() {
+  if (!currentSessionUser || !sessionDeadline || Date.now() < sessionDeadline) return;
+  // Another tab may have renewed the same session.
+  if (!await refreshSession().catch(() => null)) {
+    clearToken();
+    window.location.replace('/login.html');
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkExpiredSession();
+});
+
 const classroomPage = ['/aula.html','/preparar-tableta.html'].includes(location.pathname);
 const sessionReady = (classroomPage ? Promise.resolve(null) : refreshSession()).finally(() => {
   window.UnicornioAppLoading.setSessionReady(Boolean(currentSessionUser));
 });
+
+// Only a real interaction renews the idle timer. Background alerts can keep polling.
+let lastActivityReport = 0;
+function reportUserActivity(event) {
+  if (!event.isTrusted || !currentSessionUser || document.hidden || !navigator.onLine || Date.now() - lastActivityReport < 30000) return;
+  lastActivityReport = Date.now();
+  apiRequest('/auth/activity', {method:'POST', body:'{}', companionSilent:true, keepalive:true}).catch(async (error) => {
+    if (error.status === 403 && !await refreshSession().catch(() => true)) window.location.replace('/login.html');
+  });
+}
+for (const event of ['pointerdown', 'keydown', 'input', 'wheel']) {
+  document.addEventListener(event, reportUserActivity, {capture:true, passive:true});
+}
 
 async function getCsrfToken({ force = false } = {}) {
   if (currentCsrfToken && !force) return currentCsrfToken;
@@ -214,6 +252,7 @@ async function apiRequest(path, options = {}) {
     });
     const payload = await parseApiResponse(response);
 
+    if (path === '/auth/activity' || path === '/auth/session') scheduleSessionCheck(response);
     if (path === '/auth/login') {
       setSessionUser(payload.data?.user);
       currentCsrfToken = payload.data?.csrfToken || null;
@@ -228,6 +267,10 @@ async function apiRequest(path, options = {}) {
     }));
     return payload;
   } catch (error) {
+    if (error.status === 401 && currentSessionUser && !classroomPage && path !== '/auth/login') {
+      clearToken();
+      window.location.replace('/login.html');
+    }
     document.dispatchEvent(new CustomEvent('unicornio:request-end', {
       detail: { ...requestDetail, ok: false, status: error.status || 0 },
     }));

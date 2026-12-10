@@ -1,5 +1,29 @@
 # Informe de seguridad de Proyecto Unicornio
 
+## Seguridad interna de la aplicación · 10 de diciembre de 2026
+
+Se revisaron los consentimientos, los avisos de ayuda, la caducidad de las sesiones, los registros HTTP y las dependencias instaladas. Las verificaciones usaron identidades ficticias y bases PostgreSQL locales.
+
+| Prioridad | Hallazgo corregido | Comportamiento verificado |
+|---|---|---|
+| Alta | Las consultas operativas de consentimientos podían incluir las fichas del alumno y la familia. | Los profesionales y docentes reciben el ID del alumno, el estado, las fechas y las referencias de centro y texto legal. En el historial operativo se omiten los datos del actor, los motivos en texto libre y los metadatos familiares. |
+| Alta | El destinatario histórico de una autorización o de un aviso podía conservar acceso después de finalizar el vínculo familiar. | La aplicación comprueba el vínculo al leer y actuar. PostgreSQL también filtra los consentimientos relacionales y los avisos. Una petición posterior de ayuda llega al profesional y solo genera aviso familiar si el vínculo sigue vigente. |
+| Alta | El registro técnico HTTP incluía la URL y podía guardar identificadores o parámetros de acceso. | En una petición rechazada, el registro conserva el identificador de petición, método y estado HTTP. La ruta y sus parámetros quedan fuera. Este cambio se aplica a los registros nuevos. |
+| Media | Las consultas automáticas de una pestaña abierta renovaban la sesión. | La actividad de la persona renueva el plazo. El servidor aplica la inactividad y el límite absoluto. Al vencer el plazo, cada pestaña comprueba si otra la ha renovado y, si ha caducado, vuelve al acceso. Los valores predeterminados son 30 minutos de inactividad y 8 horas en total. |
+| Según el aviso de cada paquete | La auditoría inicial de dependencias de ejecución señaló cinco paquetes. | Se actualizaron dentro de los rangos del proyecto. El registro de npm devolvió cero avisos conocidos tanto para ejecución como para el árbol completo al repetir la auditoría. |
+
+### Pruebas ejecutadas
+
+- `npm test` con PostgreSQL local completó 109 pruebas, todas aprobadas. La integración usa un rol de aplicación sin propiedad de las tablas y sujeto a sus políticas por fila. Comprueba los accesos antes y después de terminar un vínculo, los permisos revocados durante una evaluación, los traslados y el cierre del acceso al detalle de una alerta.
+- `npm run lint` finalizó sin incidencias. Las comprobaciones HTTP incluyen la protección CSRF de la renovación, la caducidad absoluta, las consultas de fondo y el contenido de los registros.
+- En Chrome se verificaron la importación según el rol, la retirada del permiso, el bloqueo de la tableta sustituida, las vistas de consentimiento y la caducidad de dos pestañas con un plazo de prueba de 12 segundos.
+
+Las pruebas nuevas de regresión están en [HTTP y sesiones](test/http-security.test.js), [permisos en PostgreSQL](scripts/check-production-questionnaires.js) y [caducidad en Chrome](test/browser/session-security.py). La protección para los datos existentes se instala con la [migración 023](server/migrations/023-family-access.js).
+
+**Pendiente interno.** Algunas vistas de centros y grupos aún construyen HTML con cadenas. El endurecimiento pendiente es sustituir esos renderizados antes de activar la exigencia de Trusted Types en el navegador (SEC-009). Esta revisión tampoco determina el contenido de registros generados antes de la corrección. La validación del despliegue y de los servicios externos corresponde a otra revisión.
+
+## Informe histórico · 5 de agosto de 2026
+
 Fecha: 2026-08-05  
 Alcance: servidor Express, frontend, persistencia PostgreSQL, identidad, cuestionarios, scripts operativos, pruebas y CI.  
 Metodo: revision estatica, pruebas HTTP/unitarias, analisis de dependencias y contraste con las skills locales de seguridad y PostgreSQL.

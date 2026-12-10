@@ -69,6 +69,7 @@ async function main() {
       next();
     });
     app.use('/api/users', require('../server/routes/users.routes').usersRouter);
+    app.use('/api/auth', require('../server/routes/auth.routes').authRouter);
     app.use('/api/territory', require('../server/routes/territory.routes').territoryRouter);
     app.use('/api/enrollment', require('../server/routes/enrollment.routes').enrollmentRouter);
     app.use('/api/me/pending-alerts',require('../server/routes/professional-alerts.routes').professionalAlertsRouter);
@@ -109,6 +110,23 @@ async function main() {
       await call('13', 'post', `/consents/${participant.consentId}/accept`, {}, 404);
       await call(family, 'post', `/consents/${participant.consentId}/accept`, {});
       await call(family, 'post', `/consents/${participant.consentId}/accept`, {});
+      const consentPath = '/consents/' + participant.consentId;
+      const studentId = identities.get(student).public_id;
+      const listed = (await call(professional, 'get', '/consents')).consents.find((c) => c.id === participant.consentId);
+      const detail = (await call(professional, 'get', consentPath)).consent;
+      const status = (await call(professional, 'get', '/students/' + studentId + '/consent-status')).status;
+      assert.deepEqual(status.student, { id: studentId });
+      assert.ok(!Object.hasOwn(status, 'familyUser'));
+      for (const consent of [listed, detail, status.consent]) {
+        assert.deepEqual(consent.student, { id: studentId });
+        for (const field of ['familyUser', 'familyUserId', 'requestedByUser', 'revocationReason']) {
+          assert.ok(!Object.hasOwn(consent, field));
+        }
+      }
+      const audit = (await call(professional, 'get', consentPath + '/audit')).audit;
+      assert.ok(audit.length);
+      for (const entry of audit) assert.deepEqual(Object.keys(entry).sort(), ['action','createdAt','id','newStatus','previousStatus']);
+      assert.ok((await call(family, 'get', consentPath)).consent.student.name);
       await call(professional, 'post', `/questionnaire-campaigns/${campaignId}/open`, {});
       const assignments = await call(student, 'get', '/me/questionnaire-assignments');
       assert.ok(assignments.assignments.some((a) => a.campaignId === campaignId));
@@ -314,10 +332,10 @@ async function main() {
     const targetGroup = (await call('11', 'get', '/territory'))[0].groups[0].id;
     const learnerPath = '/territory/students/' + identities.get('3').public_id;
     const rosterPath = '/territory/groups/' + group + '/students';
-    await setup.query(`insert into unicornio_consents
+    const canonicalConsent = (await setup.query(`insert into unicornio_consents
       (student_user_id,family_user_id,center_id,legal_version_id,requested_by_user_id,status)
-      values ($1,$2,$3,$4,$5,'REVOKED')`,
-    [identities.get('3').id, identities.get('5').id, centerId, legal.id, identities.get('4').id]);
+      values ($1,$2,$3,$4,$5,'REVOKED') returning id, public_id`,
+    [identities.get('3').id, identities.get('5').id, centerId, legal.id, identities.get('4').id])).rows[0];
     for (const actor of ['1','2','4','6']) {
       const entries = await call(actor, 'get', rosterPath);
       const pupil = entries.find((r) => r.id === identities.get('3').public_id);
@@ -409,6 +427,67 @@ async function main() {
     await Promise.all([1,2].map(() => call('3','post',helpPath,{})));
     const helpAlert = (await call('6','get',ongoingPath+'/alerts')).alerts.find((item) => item.type === 'MANUAL_HELP');
     assert.ok(helpAlert);
+    const familyNotice = (await call('5','get','/notifications')).notifications.find((n) => n.kind === 'FAMILY_HELP_NOTICE');
+    assert.ok(familyNotice);
+    assert.equal(familyNotice.student.id, tabletStudent);
+    assert.ok(familyNotice.student.name);
+    await call('5','post','/notifications/' + familyNotice.id + '/read', {});
+    const familyId = identities.get('5').id;
+    const readCanonical = () => database.runAsUser(familyId, () =>
+      database.query('select id from unicornio_consents where id=$1', [canonicalConsent.id]));
+    const readNotice = () => database.runAsUser(familyId, () =>
+      database.query('select id from unicornio_notifications where id=$1', [familyNotice.id]), {legacyUserId: '5'});
+    assert.equal((await readCanonical()).rowCount, 1);
+    assert.equal((await readNotice()).rowCount, 1);
+    const helpCampaign = (await call('6','post','/questionnaire-campaigns', { groupId: group,
+      questionnaireVersionIds: ['process-' + draft.id], title: 'Ayuda después de finalizar el vínculo' }, 201)).campaign;
+    const helpCampaignPath = '/questionnaire-campaigns/' + helpCampaign.id;
+    await call('6','post',helpCampaignPath + '/open', {});
+    const pupil = (await call('6','get',helpCampaignPath + '/monitor')).participants.find((p) => p.student.id === tabletStudent);
+    const newAttempt = (await call('3','post','/questionnaire-participants/' + pupil.id + '/attempts', {}, 201)).attempt.id;
+    const sibling = newUsers.STUDENT.public_id;
+    const familyPath = '/users/' + identities.get('5').public_id;
+    const both = {previousLinkedStudentIds:[tabletStudent],linkedStudentIds:[tabletStudent,sibling]};
+    await call('5','patch',familyPath,both,403);
+    await call('1','patch',familyPath,both);
+    await call('1','patch',familyPath,both,409);
+    const children = async () => (await call('5','get','/auth/me')).user.context.children.map((c) => c.linkedStudent.id).sort();
+    assert.deepEqual(await children(), [tabletStudent,sibling].sort());
+    const siblingNotice = randomUUID();
+    await setup.query(`insert into unicornio_notifications (id,recipient_user_id,family_student_id,kind,title,body,created_at)
+      values ($1,'5',$2,'FAMILY_HELP_NOTICE','Solicitud de ayuda recibida','Aviso de prueba',now())`,[siblingNotice,sibling]);
+    assert.equal((await call('5','get','/notifications')).notifications.find((n) => n.id === siblingNotice).student.id, sibling);
+    const registration = { name:'Familia de prueba',role:'FAMILY',email:'hogar@example.test',
+      password:'FamiliaFicticia-2026', linkedStudentIds:[tabletStudent,sibling] };
+    const createdFamily = (await call('1','post','/users',registration,201)).user;
+    assert.deepEqual(createdFamily.linkedStudentIds.sort(), [tabletStudent,sibling].sort());
+    assert.ok((await call('1','get','/users')).users.find((u) => u.id === createdFamily.id).linkedStudentIds.includes(sibling));
+    const siblingConsent = (await setup.query(`insert into unicornio_consents
+      (student_user_id,family_user_id,center_id,legal_version_id,requested_by_user_id,status)
+      values ($1,$2,$3,$4,$5,'ACCEPTED') returning public_id`,
+    [newUsers.STUDENT.id,familyId,centerId,legal.id,identities.get('4').id])).rows[0];
+    await call('5','post','/consents/' + siblingConsent.public_id + '/revoke', {reason:'Retirada para este hijo'});
+    const revokedSibling = (await call('5','get','/consents/' + siblingConsent.public_id)).consent;
+    assert.equal(revokedSibling.status, 'REVOKED');
+    assert.equal(revokedSibling.revocationReason, 'Retirada para este hijo');
+    assert.ok((await call('5','get','/consents?studentId=' + tabletStudent)).consents.some((c) => c.status === 'ACCEPTED'));
+    await call('1','patch',familyPath,{previousLinkedStudentIds:[tabletStudent,sibling],linkedStudentIds:[sibling]});
+    assert.deepEqual(await children(), [sibling]);
+    await call('5','post','/notifications/' + siblingNotice + '/read', {});
+    assert.equal((await call('5','get','/consents/' + siblingConsent.public_id)).consent.student.id, sibling);
+    assert.ok((await call('5','get','/consents?studentId=' + sibling)).consents.every((c) => c.studentId === sibling));
+    assert.equal((await readCanonical()).rowCount, 0);
+    assert.equal((await readNotice()).rowCount, 0);
+    assert.ok(!(await call('5','get','/consents')).consents.some((c) => c.studentId === tabletStudent));
+    await call('5','get','/consents/' + canonicalConsent.public_id, undefined, 404);
+    await call('5','get','/students/' + tabletStudent + '/consent-status', undefined, 403);
+    assert.ok(!(await call('5','get','/notifications')).notifications.some((n) => n.id === familyNotice.id));
+    await call('5','post','/notifications/' + familyNotice.id + '/read', {}, 404);
+    await call('3','post','/questionnaire-attempts/' + newAttempt + '/help', {});
+    const newAlert = (await call('6','get',helpCampaignPath + '/alerts')).alerts.find((a) => a.type === 'MANUAL_HELP');
+    assert.ok(newAlert);
+    assert.equal((await setup.query("select id from unicornio_notifications where alert_id=$1 and kind='FAMILY_HELP_NOTICE'", [newAlert.id])).rowCount, 0);
+    await call('1','patch',familyPath,{linkedStudentIds:[tabletStudent],previousLinkedStudentIds:[sibling]});
     assert.deepEqual((await device(tabletB,'get','estado')).help,[{id:ongoingParticipant.id,received:false}]);
     await call('6','post','/questionnaire-alerts/'+helpAlert.id+'/acknowledge',{receipt:helpAlert.receipt});
     assert.deepEqual((await device(tabletB,'get','estado')).help,[{id:ongoingParticipant.id,received:true}]);

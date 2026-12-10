@@ -36,6 +36,11 @@ authRouter.post('/login', loginLimiter, validateRequest({ body: loginBodySchema 
 authRouter.get('/csrf', csrfController);
 authRouter.get('/session', authMiddleware, sessionController);
 authRouter.get('/me', authMiddleware, meController);
+authRouter.post('/activity', authMiddleware, validateRequest({ body: emptyBodySchema }), (req, res) => {
+  req.session.lastActivityAt = Date.now();
+  res.locals.setSessionDeadline?.();
+  res.sendStatus(204);
+});
 authRouter.post('/logout', authMiddleware, validateRequest({ body: emptyBodySchema }), logoutController);
 authRouter.post('/change-password', authMiddleware, validateRequest({ body: changePasswordBodySchema }), changePasswordController);
 

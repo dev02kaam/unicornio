@@ -50,7 +50,7 @@ const queries = {
     case when r.status = 'ACCEPTED' then r.decided_at end as "acceptedAt",
     case when r.status = 'REJECTED' then r.decided_at end as "rejectedAt",
     case when r.status = 'REVOKED' then r.decided_at end as "revokedAt",
-    r.expires_at as "expiresAt", null::text as "revocationReason",
+    r.expires_at as "expiresAt", null::text as "revocationReason", r.updated_at::text as "relationalRevision",
     r.created_at as "createdAt", r.updated_at as "updatedAt"
     from unicornio_consents r join unicornio_users s on s.id = r.student_user_id
     join unicornio_users f on f.id = r.family_user_id
@@ -62,7 +62,7 @@ const queries = {
     c.public_id as "centerId", r.legal_text_version_id as "legalTextVersionId", r.campaign_id as "campaignId",
     r.status, actor.public_id as "requestedByUserId", r.accepted_at as "acceptedAt",
     r.rejected_at as "rejectedAt", r.revoked_at as "revokedAt", r.expires_at as "expiresAt",
-    r.revocation_reason as "revocationReason", r.created_at as "createdAt", r.updated_at as "updatedAt"
+    r.revocation_reason as "revocationReason", null::text as "relationalRevision", r.created_at as "createdAt", r.updated_at as "updatedAt"
     from unicornio_consent_records r
     join unicornio_users s on r.student_id in (s.legacy_id, s.public_id::text)
     join unicornio_users f on r.family_user_id in (f.legacy_id, f.public_id::text)
@@ -108,6 +108,13 @@ async function loadDashboardReadCollections(currentUser, executor = database) {
   });
   const consentIds = new Set(collections.consents.map((consent) => consent.id));
   collections.consentAuditLogs = collections.consentAuditLogs.filter((log) => consentIds.has(log.consentId));
+  const revoked = new Map(collections.consents.filter((c) => c.relationalRevision && c.status === 'REVOKED').map((c) => [c.id, c]));
+  for (const log of collections.consentAuditLogs) {
+    const consent = revoked.get(log.consentId);
+    if (consent && log.action === 'CONSENT_REVOKED' && Date.parse(log.createdAt) === Date.parse(consent.revokedAt)) {
+      consent.revocationReason = log.metadata?.reason || null;
+    }
+  }
   delete collections.familyLinks;
   delete collections.legacyConsents;
   return collections;

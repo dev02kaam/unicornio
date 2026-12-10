@@ -30,7 +30,7 @@ async function loadQuestionnaireContext(user, executor) {
   return { collections: mapReferences(publicCollections, toStorage), toStorage, toPublic };
 }
 
-async function persistConsentChanges(changes) {
+async function persistConsentChanges(changes, guardianId) {
   const consents = database.getCollection('consents');
   const logs = database.getCollection('consentAuditLogs');
   await database.transaction(async (client) => {
@@ -38,6 +38,13 @@ async function persistConsentChanges(changes) {
       for (const consent of consents) {
         const previous = changes.previous.consents.find((item) => item.id === consent.id);
         if (JSON.stringify(previous) === JSON.stringify(consent)) continue;
+        if (guardianId) {
+          const link = await client.query(`select l.id from unicornio_family_links l
+            join unicornio_users f on f.id=l.family_user_id join unicornio_users s on s.id=l.student_user_id
+            where coalesce(f.legacy_id,f.public_id::text)=$1 and coalesce(s.legacy_id,s.public_id::text)=$2
+            and l.active_from<=now() and (l.active_until is null or l.active_until>now()) for share of l`, [guardianId,consent.studentId]);
+          if (!link.rowCount) throw new AppError('El vínculo familiar ya no está activo.', 403);
+        }
         if (!previous) {
           await client.query(`insert into unicornio_consent_records
             (id, student_id, family_user_id, center_id, legal_text_version_id, campaign_id,
@@ -48,7 +55,12 @@ async function persistConsentChanges(changes) {
             consent.requestedByUserId, consent.expiresAt, consent.createdAt, consent.updatedAt,
           ]);
         } else {
-          const result = await client.query(`update unicornio_consent_records
+          const result = previous.relationalRevision
+            ? await client.query(`update unicornio_consents set status=$2, decided_at=$3, expires_at=$4, updated_at=$5
+              where public_id=$1 and status=$6 and updated_at=$7`,
+            [consent.id,consent.status,consent.revokedAt || consent.rejectedAt || consent.acceptedAt,
+              consent.expiresAt,consent.updatedAt,previous.status,previous.relationalRevision])
+            : await client.query(`update unicornio_consent_records
             set status=$2, accepted_at=$3, rejected_at=$4, revoked_at=$5, expires_at=$6,
                 revocation_reason=$7, updated_at=$8
             where id=$1 and status=$9 and updated_at=$10`, [
@@ -75,9 +87,9 @@ async function persistConsentChanges(changes) {
   });
 }
 
-async function mutateProductionConsent(callback) {
+async function mutateProductionConsent(callback, guardianId = null) {
   const changes = database.captureConsentChanges(callback);
-  await persistConsentChanges(changes);
+  await persistConsentChanges(changes, guardianId);
   if (changes.error) throw changes.error;
   return changes.result;
 }

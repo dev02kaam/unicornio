@@ -67,7 +67,6 @@ let currentUser = null;
 let currentEditingUserId = null;
 let availableCenters = [];
 let availableGroups = [];
-let availableCenterStudents = [];
 let adminUsers = [];
 
 function escapeDashboardMarkup(value) {
@@ -103,7 +102,7 @@ const adminUserColumns = setupColumnManager({
     { id: 'email', label: 'Email', visible: true },
     { id: 'role', label: 'Rol', visible: true },
     { id: 'school', label: 'Centro', visible: true },
-    { id: 'linkedStudent', label: 'Estudiante vinculado', visible: true },
+    { id: 'linkedStudent', label: 'Hijos vinculados', visible: true },
     { id: 'status', label: 'Estado', visible: true },
     { id: 'actions', label: 'Acciones', visible: true },
   ],
@@ -158,16 +157,12 @@ function getCenterLabel(centerId) {
 }
 
 function getUserLabel(userId) {
-  const user = adminUsers.find((item) => item.id === userId) || availableCenterStudents.find((item) => item.id === userId);
+  const user = adminUsers.find((item) => item.id === userId);
   return user ? user.name : 'Sin vincular';
 }
 
 function getActiveStudents() {
   return adminUsers.filter((user) => String(user.role || '').toUpperCase() === 'STUDENT' && user.isActive);
-}
-
-function isRoleRequiringCenter(role) {
-  return ['TEACHER', 'PROFESSIONAL', 'STUDENT'].includes(String(role || '').toUpperCase());
 }
 
 function isStudentRole(role) {
@@ -222,7 +217,7 @@ function renderDashboardQuickActions(role) {
     );
   } else if (normalizedRole === 'FAMILY') {
     actions.push(
-      { label: 'Mi hijo/a', href: '/child.html', icon: 'child' },
+      { label: 'Mis hijos', href: '/child.html', icon: 'child' },
       { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
       { label: 'Notificaciones', href: '/notifications.html', icon: 'profile' },
     );
@@ -261,7 +256,7 @@ function updateCreateUserHint() {
   const fieldMode = getCreateUserFieldMode(role);
 
   if (fieldMode === 'student') {
-    createUserHint.textContent = 'Las familias solo necesitan un estudiante vinculado.';
+    createUserHint.textContent = 'Marca los hijos que podrá consultar esta familia.';
     return;
   }
 
@@ -310,52 +305,15 @@ function updateCreateUserFieldVisibility() {
   }
 
   if (fieldMode === 'student') {
-    renderFamilyStudentOptions(adminStudentSelect?.value || '');
+    renderFamilyStudentOptions();
   }
 
   updateCreateUserHint();
 }
 
-function renderStudentOptions(students, selectedId = '') {
-  if (!adminStudentSelect) {
-    return;
-  }
-
-  availableCenterStudents = students;
-
-  if (!students.length) {
-    adminStudentSelect.innerHTML = '<option value="">No hay estudiantes en este centro</option>';
-    adminStudentSelect.disabled = true;
-    return;
-  }
-
-  adminStudentSelect.disabled = false;
-  adminStudentSelect.innerHTML = `
-    <option value="">Selecciona un estudiante</option>
-    ${students.map((student) => `<option value="${escapeDashboardMarkup(student.id)}" ${String(student.id) === String(selectedId) ? 'selected' : ''}>${student.name ? escapeDashboardMarkup(student.name) + ' (' + escapeDashboardMarkup(student.email) + ')' : 'ID ' + escapeDashboardMarkup(student.id)}</option>`).join('')}
-  `;
-}
-
-function renderFamilyStudentOptions(selectedId = '') {
-  const students = adminUsers.filter((user) => String(user.role || '').toUpperCase() === 'STUDENT' && user.isActive);
-  renderStudentOptions(students, selectedId);
-}
-
-async function loadStudentsForCenter(centerId) {
-  if (!adminStudentSelect) {
-    return;
-  }
-
-  if (!centerId) {
-    adminStudentSelect.innerHTML = '<option value="">Selecciona un centro primero</option>';
-    adminStudentSelect.disabled = true;
-    availableCenterStudents = [];
-    return;
-  }
-
-  const response = await apiRequest(`/centers/${centerId}/users`);
-  const students = (response.data.users || []).map((entry) => entry.user).filter((user) => user.role === 'STUDENT' && user.isActive);
-  renderStudentOptions(students);
+function renderFamilyStudentOptions() {
+  const selected = [...(adminStudentSelect?.querySelectorAll('input:checked') || [])].map((box) => box.value);
+  renderFamilyCheckboxes(adminStudentSelect, adminUsers, selected);
 }
 
 function renderAdminUsersTable() {
@@ -401,7 +359,7 @@ function renderAdminUsersTable() {
         }
 
         if (column.id === 'linkedStudent') {
-          return `<td>${escapeDashboardMarkup(user.linkedStudentId ? getUserLabel(user.linkedStudentId) : 'Sin vincular')}</td>`;
+          return `<td>${escapeDashboardMarkup(userFamilyLinks(user).map(getUserLabel).join(', ') || 'Sin vincular')}</td>`;
         }
 
         if (column.id === 'status') {
@@ -995,7 +953,7 @@ function getDashboardRelationshipContext(role, context, consentSummary = null) {
       summaryTag: 'Resumen breve',
       note: 'Consulta el perfil vinculado y el estado de sus autorizaciones.',
       highlights: [
-        { label: 'Hijo/a', value: context?.linkedStudent?.name || 'Sin alumno' },
+        { label: 'Hijos vinculados', value: context?.children?.length || 0 },
         { label: 'Pendientes', value: consentSummary ? String(consentSummary.pending) : '0' },
       ],
       primaryActionLabel: 'Abrir perfil',
@@ -1080,11 +1038,11 @@ function renderDashboardRelationshipPanel(role, context, consentSummary = null) 
         <article class="dashboard-quickcard family-module-card">
           <div class="module-card__header">
             ${getAppIcon('child', 'module-card-icon')}
-            <span class="quickcard-label">Mi hijo/a</span>
+            <span class="quickcard-label">Mis hijos</span>
           </div>
-          <strong>${escapeDashboardMarkup(context?.linkedStudent?.name || 'Sin alumno vinculado')}</strong>
-          <p class="quickcard-email">Ficha del alumno, centro, grupo y profesor asociado.</p>
-          <a class="button secondary" href="/child.html">Ver detalle</a>
+          ${(context?.children || []).map(({ linkedStudent, group }) =>
+            `<a href="/child.html?alumno=${encodeURIComponent(linkedStudent.id)}">${escapeDashboardMarkup(linkedStudent.name)}${group ? ' · ' + escapeDashboardMarkup(group.name) : ''}</a>`
+          ).join('') || '<p>Todavía no hay hijos vinculados a esta cuenta.</p>'}
         </article>
 
         <article class="dashboard-quickcard family-module-card ${pending > 0 ? 'family-module-card--pending' : ''}">
@@ -1235,15 +1193,20 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
     FAMILY: {
       badge: 'Familia',
       title: 'Acompañamiento familiar',
-      intro: context?.linkedStudent ? `El seguimiento de ${context.linkedStudent.name}, en un vistazo.` : 'Vincula un alumno para ver su seguimiento.',
+      intro: context?.children?.length ? 'Consulta la ficha y los permisos de cada hijo.' : 'El centro puede vincular los hijos a tu cuenta.',
       metrics: [
-        { label: 'Alumno vinculado', value: context?.linkedStudent ? 'Sí' : 'No' },
+        { label: 'Hijos vinculados', value: context?.children?.length || 0 },
         { label: 'Aceptados', value: consentSummary.accepted || 0 },
         { label: 'Pendientes', value: pending },
       ],
       priority: defaultPriority,
       actions: [
-        { label: 'Mi hijo/a', description: 'Ficha y contexto', href: '/child.html', icon: 'child' },
+        ...(context?.children || []).map(({ linkedStudent, group, center }) => ({
+          label: linkedStudent.name,
+          description: [group?.name, center?.name].filter(Boolean).join(' · ') || 'Ver ficha',
+          href: '/child.html?alumno=' + encodeURIComponent(linkedStudent.id),
+          icon: 'child',
+        })),
         { label: 'Consentimientos', description: 'Responder solicitudes', href: '/consents.html', icon: 'consent' },
       ],
     },
@@ -1301,7 +1264,7 @@ async function openUserDetail(userId) {
       userDetailSchoolElement.textContent = getCenterLabel(user.schoolId);
     }
     if (userDetailLinkedStudentElement) {
-      userDetailLinkedStudentElement.textContent = user.linkedStudentId ? getUserLabel(user.linkedStudentId) : 'Sin vincular';
+      userDetailLinkedStudentElement.textContent = userFamilyLinks(user).map(getUserLabel).join(', ') || 'Sin vincular';
     }
 
     currentEditingUserId = user.id;
@@ -1346,7 +1309,7 @@ async function loadAdminUsers() {
   const response = await apiRequest('/users');
   renderAdminUsers(response.data.users || []);
   if (isFamilyRole(createUserRoleSelect?.value)) {
-    renderFamilyStudentOptions(adminStudentSelect?.value || '');
+    renderFamilyStudentOptions();
   }
 }
 
@@ -1371,11 +1334,6 @@ async function loadCentersForAdmin() {
 
   renderAdminUsersTable();
   updateCreateUserFieldVisibility();
-  if (isFamilyRole(createUserRoleSelect?.value)) {
-    renderFamilyStudentOptions();
-  } else if (isRoleRequiringCenter(createUserRoleSelect?.value) && adminSchoolSelect.value) {
-    await loadStudentsForCenter(adminSchoolSelect.value);
-  }
 }
 
 function renderSchoolPanel(assignments) {
@@ -1539,11 +1497,10 @@ async function loadProfile() {
     let consentSummary = null;
     let summaryOptions = {};
 
-    if ((role === 'FAMILY' && context?.linkedStudent?.id) || role === 'STUDENT') {
+    if (role === 'STUDENT') {
       const consentsResponse = await apiRequest('/consents');
-      const relevantStudentId = role === 'FAMILY' ? context.linkedStudent.id : currentUser.id;
-      consentSummary = buildConsentSummary(consentsResponse.data.consents || [], relevantStudentId);
-    } else if (['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL'].includes(role)) {
+      consentSummary = buildConsentSummary(consentsResponse.data.consents || [], currentUser.id);
+    } else if (['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL', 'FAMILY'].includes(role)) {
       const consentsResponse = await apiRequest('/consents');
       consentSummary = summarizeConsentList(consentsResponse.data.consents || []);
     }
@@ -1699,7 +1656,7 @@ if (createUserForm) {
       password: formData.get('password'),
       role,
       schoolId: fieldMode === 'center' ? (formData.get('schoolId') || null) : null,
-      linkedStudentId: fieldMode === 'student' ? (formData.get('linkedStudentId') || null) : null,
+      ...(fieldMode === 'student' ? { linkedStudentIds: formData.getAll('linkedStudentIds') } : {}),
     };
 
     if (studentRole) {
@@ -1716,13 +1673,8 @@ if (createUserForm) {
       return;
     }
 
-    if (fieldMode === 'student' && !payload.linkedStudentId) {
-      setMessage(createUserError, 'Selecciona un estudiante vinculado para la familia.', true);
-      return;
-    }
-
-    if (fieldMode === 'student' && payload.linkedStudentId && adminStudentSelect && !availableCenterStudents.some((student) => student.id === payload.linkedStudentId)) {
-      setMessage(createUserError, 'El estudiante vinculado no existe o no está disponible.', true);
+    if (fieldMode === 'student' && !payload.linkedStudentIds.length) {
+      setMessage(createUserError, 'Selecciona al menos un hijo para la familia.', true);
       return;
     }
 
@@ -1755,38 +1707,7 @@ if (refreshUsersButton) {
   });
 }
 
-createUserRoleSelect?.addEventListener('change', async () => {
-  updateCreateUserFieldVisibility();
-  const fieldMode = getCreateUserFieldMode(createUserRoleSelect.value);
-
-  if (fieldMode !== 'student') {
-    if (fieldMode === 'center' && adminSchoolSelect?.value) {
-      try {
-        await loadStudentsForCenter(adminSchoolSelect.value);
-      } catch (error) {
-        setMessage(createUserError, error.message, true);
-      }
-    }
-    return;
-  }
-
-  renderFamilyStudentOptions(adminStudentSelect?.value || '');
-});
-
-adminSchoolSelect?.addEventListener('change', async () => {
-  const role = createUserRoleSelect?.value || 'STUDENT';
-  const fieldMode = getCreateUserFieldMode(role);
-
-  if (fieldMode !== 'center') {
-    return;
-  }
-
-  try {
-    await loadStudentsForCenter(adminSchoolSelect.value);
-  } catch (error) {
-    setMessage(createUserError, error.message, true);
-  }
-});
+createUserRoleSelect?.addEventListener('change', updateCreateUserFieldVisibility);
 
 window.addEventListener('pageshow', async () => {
   await sessionReady;

@@ -41,6 +41,8 @@ const optionalUserFields = {
   schoolId: id.nullable().optional(),
   groupId: id.nullable().optional(),
   linkedStudentId: id.nullable().optional(),
+  linkedStudentIds: z.array(id).optional(),
+  previousLinkedStudentIds: z.array(id).optional(),
   birthDate: z.union([dateOnly, z.literal(''), z.null()]).optional(),
   ageRange: z.string().trim().max(20).nullable().optional(),
 };
@@ -54,13 +56,14 @@ const adminCreateUserSchema = z.object({
   schoolId: id.nullable().optional(),
   groupId: id.nullable().optional(),
   linkedStudentId: id.nullable().optional(),
+  linkedStudentIds: z.array(id).optional(),
   birthDate: z.union([dateOnly, z.literal(''), z.null()]).optional(),
   ageRange: z.string().trim().max(20).nullable().optional(),
 }).strict().superRefine((value, context) => {
   if (['TEACHER', 'PROFESSIONAL', 'STUDENT'].includes(value.role) && !value.schoolId) {
     context.addIssue({ code: 'custom', path: ['schoolId'], message: 'El centro es obligatorio.' });
   }
-  if (value.role === 'FAMILY' && !value.linkedStudentId) {
+  if (value.role === 'FAMILY' && !(value.linkedStudentIds?.length || value.linkedStudentId)) {
     context.addIssue({ code: 'custom', path: ['linkedStudentId'], message: 'El alumno vinculado es obligatorio.' });
   }
   if (value.role === 'STUDENT' && !value.birthDate) {

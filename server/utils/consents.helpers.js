@@ -1,5 +1,5 @@
 const { database } = require('../config/database');
-const { sanitizeUser } = require('../models/user.model');
+const { sanitizeUser, familyStudentIds } = require('../models/user.model');
 const { CONSENT_STATUSES } = require('./constants');
 
 function getUsers() {
@@ -11,7 +11,7 @@ function findStudentById(studentId) {
 }
 
 function familyHasStudent(family, studentId) {
-  return Boolean(studentId) && (family.linkedStudentId === studentId || family.linkedStudentIds?.includes(studentId));
+  return Boolean(studentId) && familyStudentIds(family).includes(studentId);
 }
 
 function findFamilyForStudent(studentId) {
@@ -75,8 +75,8 @@ function canViewConsent(user, consent) {
     return true;
   }
 
-  if (isFamily(user) && consent.familyUserId === user.id) {
-    return true;
+  if (isFamily(user)) {
+    return consent.familyUserId === user.id && familyHasStudent(user, consent.studentId);
   }
 
   if (isStudent(user) && consent.studentId === user.id) {

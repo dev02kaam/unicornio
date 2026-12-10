@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { database } = require('../config/database');
 const { env } = require('../config/env');
 const { AppError } = require('../utils/errors');
+const { familyStudentIds } = require('../models/user.model');
 const { initializeQuestionBank } = require('./evaluation-design.service');
 const {
   findGroupById,
@@ -1206,11 +1207,11 @@ async function upsertAlert({
       ],
     );
 
-    if (type === 'MANUAL_HELP' && familyUserId) {
+    if (type === 'MANUAL_HELP' && familyUserId && await isCurrentGuardian(client, familyUserId, studentId)) {
       await client.query(
         `insert into unicornio_notifications (
-          id, recipient_user_id, alert_id, kind, title, body, href, created_at
-        ) values ($1, $2, $3, 'FAMILY_HELP_NOTICE', $4, $5, '/notifications.html', $6)
+          id, recipient_user_id, alert_id, kind, title, body, href, created_at, family_student_id
+        ) values ($1, $2, $3, 'FAMILY_HELP_NOTICE', $4, $5, '/notifications.html', $6, $7)
         on conflict (alert_id, recipient_user_id, kind) do nothing`,
         [
           newId('notification'),
@@ -1219,6 +1220,7 @@ async function upsertAlert({
           'Solicitud de ayuda recibida',
           'El alumno vinculado ha solicitado ayuda desde Proyecto Unicornio. Contacta con el centro o con el profesional responsable. Este aviso no incluye respuestas ni puntuaciones.',
           now,
+          studentId,
         ],
       );
     }
@@ -1229,6 +1231,19 @@ async function upsertAlert({
     return execute(executor);
   }
   return database.questionnaireTransaction(execute);
+}
+
+async function isCurrentGuardian(client, familyId, studentId) {
+  if (env.appProfile === 'demo') {
+    const guardian = database.state.users.find((u) => u.id === familyId && u.role === 'FAMILY' && u.isActive);
+    return familyStudentIds(guardian).includes(studentId);
+  }
+  const { rowCount } = await client.query(`select 1 from unicornio_family_links f
+    join unicornio_users u on u.id=f.family_user_id and u.role='FAMILY' and u.status='ACTIVE'
+    join unicornio_users s on s.id=f.student_user_id and s.role='STUDENT' and s.status='ACTIVE'
+    where coalesce(u.legacy_id,u.public_id::text)=$1 and coalesce(s.legacy_id,s.public_id::text)=$2
+      and f.active_from<=now() and (f.active_until is null or f.active_until>now()) for share of f`, [familyId,studentId]);
+  return rowCount > 0;
 }
 
 async function saveAnswer(attemptId, data, currentUser) {
@@ -1816,16 +1831,18 @@ async function listNotifications(currentUser) {
         and c.group_id=any($2::text[]) order by n.alert_id,n.created_at desc,n.id) inbox
       order by created_at desc limit 100`, [currentUser.id,professionalGroupIds(currentUser.id)],
   ) : await database.query(
-    `select id, kind, title, body, href, is_read, read_at, created_at
+    `select id, kind, title, body, href, is_read, read_at, created_at, family_student_id
      from unicornio_notifications
-     where recipient_user_id = $1
+     where recipient_user_id = $1 and (kind <> 'FAMILY_HELP_NOTICE' or family_student_id=any($2::text[]))
      order by created_at desc limit 100`,
-    [currentUser.id],
+    [currentUser.id, currentUser.role === 'FAMILY' ? familyStudentIds(currentUser) : []],
   );
   return result.rows.map((row) => ({
     id: row.id,
     kind: row.kind,
     title: row.title,
+    ...(currentUser.role === 'FAMILY' && row.kind === 'FAMILY_HELP_NOTICE'
+      ? { student: { id: row.family_student_id, name: findUserById(row.family_student_id)?.name } } : {}),
     body: row.body,
     href: row.href,
     isRead: row.is_read,
@@ -1839,9 +1856,9 @@ async function markNotificationRead(notificationId, currentUser) {
   const result = await database.query(
     `update unicornio_notifications
      set is_read = true, read_at = coalesce(read_at, now())
-     where id = $1 and recipient_user_id = $2
+     where id = $1 and recipient_user_id = $2 and (kind <> 'FAMILY_HELP_NOTICE' or family_student_id=any($3::text[]))
      returning id, is_read, read_at`,
-    [notificationId, currentUser.id],
+    [notificationId, currentUser.id, currentUser.role === 'FAMILY' ? familyStudentIds(currentUser) : []],
   );
   if (!result.rows[0]) {
     throw new AppError('Notificación no encontrada.', 404, null, 'NOT_FOUND');

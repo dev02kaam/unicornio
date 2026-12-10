@@ -18,7 +18,7 @@ const { notFoundMiddleware, errorMiddleware } = require('./middlewares/error.mid
 const { invitationsRouter } = require('./routes/invitations.routes');
 const {
   createSessionMiddleware,
-  enforceAbsoluteSessionLifetime,
+  enforceSessionLifetime,
 } = require('./config/session');
 const { requestSecurityMiddleware } = require('./middlewares/request-security.middleware');
 const { csrfSynchronisedProtection } = require('./security/csrf');
@@ -75,7 +75,7 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
   });
   app.use(express.json({ limit: '64kb', strict: true }));
   app.use(createSessionMiddleware({ config, store: sessionStore }));
-  app.use(enforceAbsoluteSessionLifetime(config));
+  app.use(enforceSessionLifetime(config));
   app.use(requestSecurityMiddleware(config));
   app.use('/api', csrfSynchronisedProtection);
   app.get(['/evaluation-design.html', '/banco-de-trabajo.html'], (_req, res) => res.redirect('/banco-de-preguntas.html'));

@@ -288,7 +288,7 @@ const roleNavigationItems = {
   ],
   FAMILY: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
-    { label: 'Mi hijo/a', href: '/child.html', icon: 'child' },
+    { label: 'Mis hijos', href: '/child.html', icon: 'child' },
     { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
     { label: 'Notificaciones', href: '/notifications.html', icon: 'notifications' },
   ],
@@ -369,8 +369,8 @@ function getRequiredDataIssues(entityType, entity = {}, references = {}) {
     if (!String(entity.name || '').trim()) issues.push('nombre');
     if (!String(entity.email || '').trim()) issues.push('email');
     if (role === 'STUDENT' && !entity.birthDate) issues.push('fecha de nacimiento');
-    if (role === 'FAMILY' && !entity.linkedStudentId) issues.push('estudiante vinculado');
-    if (role === 'FAMILY' && hasMissingReference(entity.linkedStudentId, references.users)) issues.push('estudiante eliminado');
+    if (role === 'FAMILY' && !userFamilyLinks(entity).length) issues.push('estudiante vinculado');
+    if (role === 'FAMILY' && userFamilyLinks(entity).some((id) => hasMissingReference(id, references.users))) issues.push('estudiante eliminado');
     if (['STUDENT', 'TEACHER', 'PROFESSIONAL', 'SCHOOL'].includes(role) && !entity.schoolId) issues.push('centro asignado');
     if (hasMissingReference(entity.schoolId, references.centers)) issues.push('centro eliminado');
     if (hasMissingReference(entity.groupId, references.groups)) issues.push('grupo eliminado');
@@ -1233,4 +1233,23 @@ if (typeof sessionReady !== 'undefined' && !['/', '/index.html', '/login.html', 
   };
   window.addEventListener('online', loadProfessionalAlerts);
   loadProfessionalAlerts();
+}
+function userFamilyLinks(user) {
+  return user?.linkedStudentIds || (user?.linkedStudentId ? [user.linkedStudentId] : []);
+}
+
+function renderFamilyCheckboxes(container, students, selected = []) {
+  if (!container) return;
+  const choices = students.filter((s) => s.role === 'STUDENT' && (s.isActive || selected.includes(s.id)));
+  container.replaceChildren(...choices.map((student) => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.name = 'linkedStudentIds';
+    box.value = student.id;
+    box.defaultChecked = selected.includes(student.id);
+    label.append(box, document.createTextNode((student.name || 'Alumno') + ' · ' + student.id));
+    return label;
+  }));
+  if (!choices.length) container.textContent = 'No hay alumnos disponibles.';
 }

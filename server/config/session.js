@@ -1,5 +1,6 @@
 const session = require('express-session');
 const connectPgSimple = require('connect-pg-simple');
+const { AppError } = require('../utils/errors');
 
 function getSessionCookieName(config) {
   return config.appProfile === 'production'
@@ -41,16 +42,36 @@ function createSessionMiddleware({ config, store } = {}) {
   });
 }
 
-function enforceAbsoluteSessionLifetime(config) {
+function enforceSessionLifetime(config) {
   const absoluteLifetimeMs = config.sessionAbsoluteHours * 60 * 60 * 1000;
+  const idleLifetimeMs = config.sessionIdleMinutes * 60 * 1000;
 
-  return (req, _res, next) => {
+  return (req, res, next) => {
     const now = Date.now();
+    // Both endpoints report the server's deadline. Reading it never renews activity.
+    if (['/api/auth/session', '/api/auth/activity'].includes(req.path)) {
+      res.locals.setSessionDeadline = () => {
+        const deadline = Math.min(req.session.createdAt + absoluteLifetimeMs, req.session.lastActivityAt + idleLifetimeMs);
+        res.set('X-Session-Remaining-Ms', String(Math.max(0, deadline - Date.now())));
+      };
+    }
+    if (!req.session.userId && !req.session.classroomDevice) return next();
     const createdAt = Number(req.session.createdAt || now);
-    if (now - createdAt > absoluteLifetimeMs) {
-      return req.session.destroy(() => next());
+    // Older sessions only have their last rolling cookie expiry.
+    const previousActivity = Number(new Date(req.session.cookie.expires)) - idleLifetimeMs;
+    const lastActivity = req.session.lastActivityAt || Math.max(createdAt, previousActivity || 0);
+    if (now - createdAt >= absoluteLifetimeMs || (req.session.userId && now - lastActivity >= idleLifetimeMs)) {
+      return req.session.regenerate((error) => {
+        if (error) return next(error);
+        const publicAuth = ['/api/auth/login', '/api/auth/csrf', '/api/auth/register', '/api/auth/oidc/start', '/api/auth/oidc/callback'];
+        if (req.path.startsWith('/api/') && !publicAuth.includes(req.path)) {
+          return next(new AppError('La sesión ha caducado.', 401));
+        }
+        return next();
+      });
     }
     req.session.createdAt = createdAt;
+    if (req.session.userId) req.session.lastActivityAt = lastActivity;
     return next();
   };
 }
@@ -58,6 +79,6 @@ function enforceAbsoluteSessionLifetime(config) {
 module.exports = {
   createSessionMiddleware,
   createPostgresSessionStore,
-  enforceAbsoluteSessionLifetime,
+  enforceSessionLifetime,
   getSessionCookieName,
 };

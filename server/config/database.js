@@ -1,6 +1,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { randomUUID } = require('node:crypto');
 const { createDemoUsers } = require('../data/demoUsers');
+const { familyStudentIds } = require('../models/user.model');
 const { createDemoAcademicYears } = require('../data/demoAcademicYears');
 const { createDemoCenters } = require('../data/demoCenters');
 const { refreshDatedPlacements } = require('../utils/territory');
@@ -275,18 +276,18 @@ async function seedDemoRelational(executor) {
     );
   }
 
-  for (const item of demoState.users.filter((user) => user.role === 'FAMILY' && user.linkedStudentId)) {
+  for (const item of demoState.users.filter((user) => user.role === 'FAMILY')) {
     await executor.query(
       `insert into unicornio_family_links (family_user_id, student_user_id, relationship)
        select family.id, student.id, 'DEMO'
        from unicornio_users family cross join unicornio_users student
-       where family.legacy_id = $1 and student.legacy_id = $2
+       where family.legacy_id = $1 and student.legacy_id = any($2::text[])
          and not exists (
            select 1 from unicornio_family_links link
            where link.family_user_id = family.id and link.student_user_id = student.id
              and link.active_until is null
          )`,
-      [item.id, item.linkedStudentId],
+      [item.id, familyStudentIds(item)],
     );
   }
 }

@@ -3,6 +3,7 @@ const { database } = require('../config/database');
 const { env } = require('../config/env');
 const { AppError } = require('../utils/errors');
 const { getUserGroupAssignments } = require('../utils/organization.helpers');
+const { familyStudentIds } = require('../models/user.model');
 const questionnaires = require('./questionnaires.service');
 const { readAudio } = require('./evaluation-design.service');
 
@@ -61,7 +62,7 @@ async function participants(client, campaign, studentId = null) {
       const consent = consents.get(p.consent_id);
       if (!members.has(p.student_id) || users.get(p.student_id)?.role !== 'STUDENT') return false;
       if (campaign.external_permissions || external.has(p.student_id)) return external.get(p.student_id) === 'ACCEPTED';
-      return users.get(p.family_user_id)?.linkedStudentId === p.student_id && consent?.studentId === p.student_id
+      return familyStudentIds(users.get(p.family_user_id)).includes(p.student_id) && consent?.studentId === p.student_id
         && consent.familyUserId === p.family_user_id;
     }).map((p) => ({ ...p, student_name: users.get(p.student_id).name }));
   }

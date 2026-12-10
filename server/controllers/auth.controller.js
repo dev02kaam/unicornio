@@ -37,6 +37,7 @@ async function loginController(req, res, next) {
     req.session.userId = result.auth.internalId;
     req.session.sessionVersion = result.auth.sessionVersion;
     req.session.createdAt = Date.now();
+    req.session.lastActivityAt = req.session.createdAt;
     req.session.authenticatedAt = Date.now();
     const csrfToken = generateCsrfToken(req, true);
     await saveSession(req);
@@ -75,6 +76,7 @@ function csrfController(req, res) {
 }
 
 function sessionController(req, res) {
+  res.locals.setSessionDeadline?.();
   return meController(req, res);
 }
 
@@ -100,6 +102,7 @@ async function oidcCallbackController(req, res, next) {
     req.session.userId = user.internalId;
     req.session.sessionVersion = user.sessionVersion || 1;
     req.session.createdAt = Date.now();
+    req.session.lastActivityAt = req.session.createdAt;
     req.session.authenticatedAt = Date.now();
     generateCsrfToken(req, true);
     await saveSession(req);

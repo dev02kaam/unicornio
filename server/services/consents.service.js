@@ -98,6 +98,23 @@ function buildConsentSummary(consent) {
   };
 }
 
+function operationalConsentView(user) {
+  return user.role === 'PROFESSIONAL' || user.role === 'TEACHER';
+}
+
+function consentForViewer(consent, user) {
+  if (!consent || !operationalConsentView(user)) return buildConsentSummary(consent);
+  const { id, studentId, centerId, legalTextVersionId, campaignId, status, createdAt, updatedAt,
+    acceptedAt, rejectedAt, revokedAt, expiresAt } = createConsentModel(consent);
+  const center = findCenterById(centerId);
+  const version = findLegalTextVersionById(legalTextVersionId);
+  return {
+    id, studentId, student: { id: studentId }, centerId, center: center && { id: center.id, name: center.name },
+    legalTextVersionId, legalTextVersion: version && { id: version.id, title: version.title, version: version.version },
+    campaignId, status, statusLabel: getConsentStatusLabel(status), createdAt, updatedAt, acceptedAt, rejectedAt, revokedAt, expiresAt,
+  };
+}
+
 function getCurrentConsentVersion(consent) {
   return findLegalTextVersionById(consent?.legalTextVersionId);
 }
@@ -498,10 +515,13 @@ function filterConsents(consents, filters = {}) {
 }
 
 function getConsents(filters, currentUser) {
+  if (operationalConsentView(currentUser) && filters?.familyUserId) {
+    throw new AppError('La consulta operativa se filtra por alumno, centro o estado.', 400);
+  }
   const accessibleConsents = getAccessibleConsentsForUser(currentUser);
   return filterConsents(accessibleConsents, filters)
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    .map(buildConsentSummary);
+    .map((consent) => consentForViewer(consent, currentUser));
 }
 
 function assertConsentPermission(consent, user) {
@@ -720,7 +740,7 @@ function expireConsent(consentId, currentUser = null, metadata = {}) {
   return buildConsentSummary(consent);
 }
 
-function hasValidConsent(studentId) {
+function hasValidConsent(studentId, records = getConsentCollection(), guardian) {
   const student = findStudentById(studentId);
   if (!student) {
     return { hasValidConsent: false, reason: 'STUDENT_NOT_FOUND' };
@@ -730,8 +750,8 @@ function hasValidConsent(studentId) {
     return { hasValidConsent: false, reason: 'STUDENT_INACTIVE' };
   }
 
-  const familyUser = findFamilyForStudent(student.id);
-  const studentConsents = getConsentCollection().filter((consent) => consent.studentId === student.id && consent.centerId === student.schoolId);
+  const familyUser = guardian || findFamilyForStudent(student.id);
+  const studentConsents = records.filter((consent) => consent.studentId === student.id && consent.centerId === student.schoolId);
   if (!familyUser || studentConsents.length === 0) {
     return { hasValidConsent: false, reason: 'NO_CONSENT_FOUND' };
   }
@@ -805,13 +825,13 @@ function getConsentStatusValue(studentId, currentUser, { audit = true } = {}) {
     throw new AppError('Estudiante no encontrado.', 404, null, 'NOT_FOUND');
   }
 
-  const familyUser = findFamilyForStudent(student.id);
+  const familyUser = currentUser.role === 'FAMILY' ? currentUser : findFamilyForStudent(student.id);
   const activeLegalTextVersion = getActiveLegalTextVersion();
   const consents = getAccessibleConsentsForUser(currentUser)
     .filter((consent) => consent.studentId === student.id)
     .sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
   const latestConsent = consents[0] || null;
-  const validity = hasValidConsent(student.id);
+  const validity = hasValidConsent(student.id, consents, familyUser);
 
   if (latestConsent && audit) {
     createConsentAuditLog({
@@ -829,10 +849,10 @@ function getConsentStatusValue(studentId, currentUser, { audit = true } = {}) {
   }
 
   return {
-    student: safeUser(student),
-    familyUser: safeUser(familyUser),
+    student: operationalConsentView(currentUser) ? { id: student.id } : safeUser(student),
+    ...(operationalConsentView(currentUser) ? {} : { familyUser: safeUser(familyUser) }),
     activeLegalTextVersion: buildLegalTextVersionSummary(activeLegalTextVersion),
-    consent: buildConsentSummary(latestConsent),
+    consent: consentForViewer(latestConsent, currentUser),
     ...validity,
   };
 }
@@ -859,7 +879,7 @@ function getConsentById(consentId, currentUser, { audit = true } = {}) {
     createdAt: nowIso(),
   });
 
-  return buildConsentSummary(consent);
+  return consentForViewer(consent, currentUser);
 }
 
 function getConsentAudit(consentId, currentUser) {
@@ -875,7 +895,11 @@ function getConsentAudit(consentId, currentUser) {
   return getConsentAuditCollection()
     .filter((log) => String(log.consentId || '') === consent.id)
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    .map(buildConsentAuditSummary);
+    .map((log) => {
+      if (!operationalConsentView(currentUser)) return buildConsentAuditSummary(log);
+      const { id, action, previousStatus, newStatus, createdAt } = log;
+      return { id, action, previousStatus, newStatus, createdAt };
+    });
 }
 
 module.exports = {

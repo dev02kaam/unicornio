@@ -1,5 +1,6 @@
 const { database } = require('../config/database');
-const { createUserModel, sanitizeUser } = require('../models/user.model');
+const { randomUUID } = require('node:crypto');
+const { createUserModel, sanitizeUser, familyStudentIds, editedFamilyStudentIds, familyLinksMatch } = require('../models/user.model');
 const { createCenterAssignmentModel } = require('../models/assignment.model');
 const { AppError } = require('../utils/errors');
 const { isEmail, isNonEmptyString, validatePassword, normalizeRole, pickDefined, isPastOrTodayDate, normalizeDateOnly } = require('../utils/validators');
@@ -9,7 +10,7 @@ const { env } = require('../config/env');
 const identityRepository = require('../repositories/identity.repository');
 
 function getAllUsers() {
-  return database.getUsers().map(sanitizeUser);
+  return database.getUsers().map((user) => sanitizeUser(user, { includeFamilyLinks: true }));
 }
 
 function findUserById(id) {
@@ -95,28 +96,22 @@ function ensureCenterAssignment(user, centerId, now) {
   return assignment;
 }
 
-function resolveLinkedStudent(data, role) {
+function resolveLinkedStudent(data, role, previous = [], creating = true) {
   if (String(role || '').toUpperCase() !== 'FAMILY') {
     return null;
   }
 
-  const linkedStudentId = data.linkedStudentId ? String(data.linkedStudentId).trim() : null;
-  if (!isNonEmptyString(linkedStudentId)) {
+  const ids = editedFamilyStudentIds(data, previous);
+  if (creating && !ids.length) {
     throw new AppError('El estudiante vinculado es obligatorio para familias.', 400);
   }
 
-  const linkedStudent = findUserById(linkedStudentId);
-  if (!linkedStudent || !linkedStudent.isActive) {
-    throw new AppError('El estudiante vinculado no es valido.', 404);
+  for (const id of ids) {
+    const child = findUserById(id);
+    if (!child || (!child.isActive && !previous.includes(id))) throw new AppError('Alumno no disponible.', 404);
+    if (child.role !== 'STUDENT') throw new AppError('El vínculo debe corresponder a un alumno.', 400);
   }
-
-  if (String(linkedStudent.role || '').toUpperCase() !== 'STUDENT') {
-    throw new AppError('El usuario vinculado debe ser un alumno.', 400);
-  }
-
-  return {
-    linkedStudentId: linkedStudent.id,
-  };
+  return { linkedStudentId: ids[0] || null, linkedStudentIds: ids };
 }
 
 function normalizeBirthDate(value) {
@@ -142,6 +137,12 @@ function assertValidStudentBirthDate(role, birthDate) {
 }
 
 async function createUser(data) {
+  if (data.role === 'FAMILY' && env.appProfile === 'demo' && database.isPostgres()) {
+    if (!validatePassword(data.password)) throw new AppError('La contraseña debe tener al menos 8 caracteres.', 400);
+    const passwordHash = await hashPassword(data.password);
+    return database.demoOrganizationTransaction((_client, _state, patch) =>
+      createUserWithPasswordHash({ ...data, passwordHash }, patch));
+  }
   const name = String(data.name || '').trim();
   const email = String(data.email || '').trim().toLowerCase();
   const password = String(data.password || '');
@@ -185,7 +186,7 @@ async function createUser(data) {
     isActive: true,
     schoolId: nextSchoolId,
     groupId: nextGroupId,
-    linkedStudentId: linkedStudent?.linkedStudentId || null,
+    ...linkedStudent,
     birthDate: role === 'STUDENT' ? birthDate : null,
     ageRange: data.ageRange || null,
     createdAt: now,
@@ -201,10 +202,10 @@ async function createUser(data) {
   }
   database.persistUsers();
 
-  return sanitizeUser(user);
+  return sanitizeUser(user, { includeFamilyLinks: true });
 }
 
-function createUserWithPasswordHash(data) {
+function createUserWithPasswordHash(data, patchFamily = null) {
   const name = String(data.name || '').trim();
   const email = String(data.email || '').trim().toLowerCase();
   const passwordHash = String(data.passwordHash || '');
@@ -240,7 +241,7 @@ function createUserWithPasswordHash(data) {
 
   const now = new Date().toISOString();
   const user = createUserModel({
-    id: database.nextUserId(),
+    id: patchFamily ? randomUUID() : database.nextUserId(),
     name,
     email,
     passwordHash,
@@ -248,13 +249,17 @@ function createUserWithPasswordHash(data) {
     isActive: true,
     schoolId: nextSchoolId,
     groupId: nextGroupId,
-    linkedStudentId: linkedStudent?.linkedStudentId || null,
+    ...linkedStudent,
     birthDate: role === 'STUDENT' ? birthDate : null,
     ageRange: data.ageRange || null,
     createdAt: now,
     updatedAt: now,
   });
 
+  if (patchFamily) {
+    patchFamily('users', user);
+    return sanitizeUser(user, { includeFamilyLinks: true });
+  }
   const users = database.getUsers();
   users.push(user);
   database.setUsers(users);
@@ -264,16 +269,30 @@ function createUserWithPasswordHash(data) {
   }
   database.persistUsers();
 
-  return sanitizeUser(user);
+  return sanitizeUser(user, { includeFamilyLinks: true });
 }
 
 async function updateUser(id, updates, options = {}) {
-  const user = findUserById(id);
-  if (!user) {
+  let newHash;
+  if (updates.password !== undefined) {
+    if (!validatePassword(updates.password)) throw new AppError('La contraseña debe tener al menos 8 caracteres.', 400);
+    newHash = await hashPassword(String(updates.password));
+  }
+  if (env.appProfile === 'demo' && database.isPostgres()
+      && (updates.role === 'FAMILY' || (!updates.role && findUserById(id)?.role === 'FAMILY'))) {
+    return database.demoOrganizationTransaction((_client, _state, patch) => applyUserUpdate(id, updates, options, newHash, patch));
+  }
+  return applyUserUpdate(id, updates, options, newHash);
+}
+
+function applyUserUpdate(id, updates, options, newHash, patchFamily = null) {
+  const original = findUserById(id);
+  if (!original) {
     throw new AppError('Usuario no encontrado.', 404);
   }
+  const user = { ...original };
 
-  const allowedKeys = ['name', 'email', 'password', 'schoolId', 'groupId', 'ageRange', 'birthDate', 'role', 'linkedStudentId'];
+  const allowedKeys = ['name', 'email', 'password', 'schoolId', 'groupId', 'ageRange', 'birthDate', 'role', 'linkedStudentId', 'linkedStudentIds', 'previousLinkedStudentIds'];
   const patch = pickDefined(updates, allowedKeys);
   const canUpdateRole = Boolean(options.canUpdateRole);
   const roleChanged = patch.role !== undefined && canUpdateRole;
@@ -286,9 +305,9 @@ async function updateUser(id, updates, options = {}) {
   const nextBirthDate = nextRole === 'STUDENT'
     ? (patch.birthDate !== undefined ? normalizeBirthDate(patch.birthDate) : normalizeBirthDate(user.birthDate))
     : null;
-  const nextLinkedStudentId = nextRole === 'FAMILY'
-    ? (patch.linkedStudentId !== undefined ? (patch.linkedStudentId || null) : user.linkedStudentId)
-    : null;
+  const previous = familyStudentIds(user);
+  if (!familyLinksMatch(previous, patch.previousLinkedStudentIds)) throw new AppError('Los vínculos han cambiado. Actualiza la lista antes de guardar.', 409);
+  const links = resolveLinkedStudent(patch, nextRole, previous, user.role !== 'FAMILY');
 
   if (patch.name !== undefined) {
     if (!isNonEmptyString(patch.name)) {
@@ -305,11 +324,9 @@ async function updateUser(id, updates, options = {}) {
     user.email = String(patch.email).trim().toLowerCase();
   }
 
-  if (patch.password !== undefined) {
-    if (!validatePassword(patch.password)) {
-      throw new AppError('La contrasena debe tener al menos 8 caracteres.', 400);
-    }
-    user.passwordHash = await hashPassword(String(patch.password));
+  if (newHash) {
+    user.passwordHash = newHash;
+    user.sessionVersion = Number(user.sessionVersion || 1) + 1;
   }
 
   if (patch.schoolId !== undefined) {
@@ -327,7 +344,7 @@ async function updateUser(id, updates, options = {}) {
     user.groupId = patch.groupId || null;
   }
 
-  if (patch.linkedStudentId !== undefined) {
+  if (patch.linkedStudentId !== undefined || patch.linkedStudentIds !== undefined) {
     if (nextRole !== 'FAMILY') {
       throw new AppError('Solo las familias pueden vincular un estudiante.', 400);
     }
@@ -340,23 +357,8 @@ async function updateUser(id, updates, options = {}) {
   assertValidStudentBirthDate(nextRole, nextBirthDate);
 
   if (nextRole === 'FAMILY') {
-    if (!nextLinkedStudentId) {
-      throw new AppError('Las familias necesitan un estudiante vinculado.', 400);
-    }
-
-    const linkedStudent = findUserById(nextLinkedStudentId);
-    if (!linkedStudent || !linkedStudent.isActive) {
-      throw new AppError('El estudiante vinculado no es valido.', 404);
-    }
-    if (String(linkedStudent.role || '').toUpperCase() !== 'STUDENT') {
-      throw new AppError('El usuario vinculado debe ser un alumno.', 400);
-    }
-
     user.role = nextRole;
-    if (user.linkedStudentIds && patch.linkedStudentId !== undefined) {
-      user.linkedStudentIds = [...new Set([linkedStudent.id,...user.linkedStudentIds.filter((id) => id !== user.linkedStudentId)])];
-    }
-    user.linkedStudentId = linkedStudent.id;
+    Object.assign(user, links);
     user.schoolId = null;
     user.groupId = null;
     user.birthDate = null;
@@ -370,8 +372,14 @@ async function updateUser(id, updates, options = {}) {
   }
 
   user.updatedAt = new Date().toISOString();
-  database.persistUsers();
-  return sanitizeUser(user);
+  if (patchFamily) {
+    patchFamily('users', user);
+  } else {
+    Object.assign(original, user);
+    if (user.role !== 'FAMILY') delete original.linkedStudentIds;
+    database.persistUsers();
+  }
+  return sanitizeUser(user, { includeFamilyLinks: true });
 }
 
 function deleteUser(id) {

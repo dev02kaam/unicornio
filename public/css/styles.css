@@ -3563,3 +3563,19 @@ textarea:focus {
   box-shadow: none;
 }
 #professional-alert .button.primary:hover { background: #392679; }
+.family-student-options {
+  display: grid;
+  gap: .4rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+.family-student-options label {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.family-student-options input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+}

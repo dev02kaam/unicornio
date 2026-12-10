@@ -5,6 +5,7 @@ const { loadOrganizationCollections } = require('../repositories/dashboard-read.
 const { AppError } = require('../utils/errors');
 const { key, permissionChange, recordPermission } = require('./external-permissions.service');
 const { columnsFor, readCsv } = require('../utils/enrollment-csv');
+const { familyStudentIds } = require('../models/user.model');
 const { planEnrollment } = require('./enrollment-plan');
 
 const missing = () => new AppError('Grupo o alumno no disponible en tu ámbito.',404);
@@ -47,7 +48,7 @@ function run(actor, action, {write = false, importRows, groupId} = {}) {
     const users = demo ? org.users : (await client.query(`select public_id as id,name,email,role,status='ACTIVE' as "isActive",
       birth_date::text as "birthDate" from unicornio_users where public_id::text=any($1::text[]) or lower(email)=any($2::text[])`,[targets,emails])).rows;
     const relations = demo ? users.filter((u) => u.role === 'FAMILY').flatMap((f) =>
-      [...new Set([f.linkedStudentId,...(f.linkedStudentIds || [])].filter(Boolean))].map((s) => key(f.id,s))) :
+      familyStudentIds(f).map((s) => key(f.id,s))) :
       (await client.query(`select f.public_id as f,s.public_id as s from unicornio_family_links l join unicornio_users f on f.id=l.family_user_id
        join unicornio_users s on s.id=l.student_user_id where lower(f.email)=any($1::text[]) and l.active_from<=now()
        and (l.active_until is null or l.active_until>now())`,[emails])).rows.map((r) => key(r.f,r.s));
@@ -146,7 +147,7 @@ async function applyPlan(client,patch,actor,ops,data) {
       const f = resolve(r.family), s = resolve(r.student);
       if (patch) {
         const existing = data.users.get(f);
-        const children = families.get(f) || new Set([existing?.linkedStudentId,...(existing?.linkedStudentIds || [])].filter(Boolean));
+        const children = families.get(f) || new Set(familyStudentIds(existing));
         children.add(s); families.set(f,children);
         patch('users',{id:f,linkedStudentId:[...children][0],linkedStudentIds:[...children]});
       } else await client.query(`insert into unicornio_family_links(family_user_id,student_user_id)

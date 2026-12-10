@@ -153,6 +153,7 @@ const openApiDocument = Object.freeze({
     '/auth/register': { post: { requestBody: requestBody('Register'), responses: { 201: { description: 'Solo demo' }, 404: { description: 'Deshabilitado' } } } },
     '/auth/session': { get: { security: [{ cookieSession: [] }], responses: { 200: { description: 'Sesion activa' } } } },
     '/auth/csrf': { get: { responses: { 200: { description: 'Token CSRF sincronizado' } } } },
+    '/auth/activity': { post: { security: [{ cookieSession: [], csrfToken: [] }], responses: { 204: { description: 'Actividad de la sesión registrada' }, 401: { description: 'Sesión caducada' } } } },
     '/auth/change-password': { post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('ChangePassword'), responses: { 200: { description: 'Sesiones revocadas' } } } },
     '/invitations': { post: { security: [{ cookieSession: [], csrfToken: [] }], requestBody: requestBody('InvitationCreate'), responses: { 201: { description: 'Invitacion de un uso' } } } },
     '/invitations/{token}/accept': { post: { requestBody: requestBody('InvitationAccept'), responses: { 201: { description: 'Cuenta creada' }, 410: { description: 'Token no utilizable' } } } },

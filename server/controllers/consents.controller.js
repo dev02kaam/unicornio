@@ -22,7 +22,7 @@ const { AppError } = require('../utils/errors');
 const { syncParticipantFromConsent } = require('../services/questionnaires.service');
 
 function mutateConsent(req, operation) {
-  return req.questionnaireContext ? mutateProductionConsent(operation) : operation();
+  return req.questionnaireContext ? mutateProductionConsent(operation, req.user.role === 'FAMILY' ? req.user.id : null) : operation();
 }
 
 function listConsentsController(req, res, next) {

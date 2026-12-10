@@ -247,7 +247,7 @@
             <strong id="user-detail-school">-</strong>
           </div>
           <div class="profile-chip">
-            <span>Estudiante vinculado</span>
+            <span>Hijos vinculados</span>
             <strong id="user-detail-linked-student">-</strong>
           </div>
         </div>
@@ -348,13 +348,10 @@
             <input id="admin-birth-date" type="date" name="birthDate" />
             <small class="field-note">Obligatoria para alumnos. Permite calcular su edad por fases.</small>
           </label>
-          <label id="create-user-student-field" hidden>
-            <span>Estudiante vinculado</span>
-            <select id="admin-student-select" name="linkedStudentId">
-              <option value="">Selecciona un estudiante</option>
-            </select>
-            <small class="field-note">Solo para familias. Se usa para permisos y privacidad.</small>
-          </label>
+          <fieldset id="create-user-student-field" hidden>
+            <legend>Hijos vinculados</legend>
+            <div id="admin-student-select" class="family-student-options"></div>
+          </fieldset>
           <p id="create-user-hint" class="field-note">El tipo de cuenta determina qué relaciones se deben completar.</p>
           <p id="create-user-error" class="error" hidden></p>
           <p id="create-user-success" class="success" hidden></p>

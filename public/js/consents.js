@@ -133,8 +133,7 @@ function renderSummary(consentList) {
 }
 
 function consentCardActions(consent) {
-  const canActAsFamily = isFamilyRole()
-    && String(currentUser?.linkedStudentId || '') === String(consent.studentId || '');
+  const canActAsFamily = isFamilyRole() && consent.familyUserId === currentUser.id;
   const consentId = escapeConsentMarkup(consent.id);
 
   if (!canActAsFamily) {
@@ -164,6 +163,7 @@ function consentCardActions(consent) {
 }
 
 function renderConsent(consent) {
+  const operationalView = ['PROFESSIONAL', 'TEACHER'].includes(getCurrentRole());
   const consentReferences = {
     users: [consent.student, consent.familyUser].filter(Boolean),
     centers: [consent.center].filter(Boolean),
@@ -173,7 +173,7 @@ function renderConsent(consent) {
       <div class="org-card__top">
         <div>
           <span class="org-kicker">${escapeConsentMarkup(consent.familyUser?.name || 'Familia vinculada')}</span>
-          <h3>${getConsentDataWarning('consent', consent, 'Este consentimiento', consentReferences)}${escapeConsentMarkup(consent.student?.name || 'Estudiante eliminado')}</h3>
+          <h3>${operationalView ? '' : getConsentDataWarning('consent', consent, 'Este consentimiento', consentReferences)}${escapeConsentMarkup(consent.student?.name || (consent.student?.id ? 'ID ' + consent.student.id : 'Estudiante eliminado'))}</h3>
           <p>${escapeConsentMarkup(consent.legalTextVersion?.title || 'Texto legal')}</p>
         </div>
         <span class="${consentStatusClass[consent.status] || 'table-badge'}">${escapeConsentMarkup(consentStatusLabels[consent.status] || consent.status || 'Sin estado')}</span>
@@ -270,8 +270,26 @@ async function loadActiveVersion() {
 }
 
 async function loadConsents() {
-  const response = await apiRequest('/consents');
+  const child = isFamilyRole() && new URLSearchParams(location.search).get('alumno');
+  const response = await apiRequest(child ? '/consents?studentId=' + encodeURIComponent(child) : '/consents');
   renderConsents(response.data.consents || []);
+}
+
+function configureFamilyFilter() {
+  if (!isFamilyRole()) return;
+  const children = currentUser.context?.children || [];
+  const requested = new URLSearchParams(location.search).get('alumno');
+  const select = document.getElementById('consent-child');
+  select.replaceChildren(new Option('Todos mis hijos', ''), ...children.map(({ linkedStudent }) =>
+    new Option(linkedStudent.name, linkedStudent.id)));
+  if (requested && !children.some(({ linkedStudent }) => linkedStudent.id === requested)) {
+    select.add(new Option('Ficha no disponible', requested));
+  }
+  select.value = requested || '';
+  document.getElementById('consent-child-field').hidden = children.length < 2 && !requested;
+  select.onchange = () => {
+    location.href = select.value ? '/consents.html?alumno=' + encodeURIComponent(select.value) : '/consents.html';
+  };
 }
 
 async function acceptConsent(consentId) {
@@ -483,6 +501,7 @@ modalLogoutButton?.addEventListener('click', async () => {
   try {
     const meResponse = await apiRequest('/auth/me');
     currentUser = meResponse.data.user;
+    configureFamilyFilter();
     if (profileNameElement) {
       profileNameElement.textContent = currentUser.name;
     }

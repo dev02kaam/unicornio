@@ -176,7 +176,7 @@ function getSearchableUserText(user) {
     roleLabels[user.role] || user.role,
     formatDateOnly(user.birthDate),
     getCenterLabel(user.schoolId),
-    user.linkedStudentId ? getStudentLabel(user.linkedStudentId) : 'Sin vincular',
+    userFamilyLinks(user).map(getStudentLabel).join(', ') || 'Sin vincular',
     user.isActive ? 'Activo' : 'Inactivo',
   ]
     .filter(Boolean)
@@ -190,9 +190,6 @@ function getFilterFieldValue(user, field) {
   }
   if (field === 'schoolId') {
     return String(user.schoolId || '');
-  }
-  if (field === 'linkedStudentId') {
-    return String(user.linkedStudentId || '');
   }
   if (field === 'status') {
     return user.isActive ? 'ACTIVE' : 'INACTIVE';
@@ -218,7 +215,7 @@ function matchesUserFilter(user, filter) {
   }
 
   if (config.type === 'select') {
-    return userValue === filterValue;
+    return filter.field === 'linkedStudentId' ? userFamilyLinks(user).includes(filterValue) : userValue === filterValue;
   }
 
   if (config.type === 'date') {
@@ -423,13 +420,7 @@ function renderSelects() {
     `;
   }
 
-  if (userStudent) {
-    const students = users.filter((user) => user.role === 'STUDENT' && user.isActive);
-    userStudent.innerHTML = `
-      <option value="">Selecciona un estudiante</option>
-      ${students.map((student) => `<option value="${escapeUserMarkup(student.id)}">${escapeUserMarkup(student.name)} (${escapeUserMarkup(student.email)})</option>`).join('')}
-    `;
-  }
+  renderFamilyCheckboxes(userStudent, users);
 }
 
 function renderUsers() {
@@ -477,7 +468,7 @@ function renderUsers() {
         return `<td>${escapeUserMarkup(getCenterLabel(user.schoolId))}</td>`;
       }
       if (column.id === 'linkedStudent') {
-        return `<td>${escapeUserMarkup(user.linkedStudentId ? getStudentLabel(user.linkedStudentId) : 'Sin vincular')}</td>`;
+        return `<td>${escapeUserMarkup(userFamilyLinks(user).map(getStudentLabel).join(', ') || 'Sin vincular')}</td>`;
       }
       if (column.id === 'status') {
         return `<td>${user.isActive ? 'Activo' : 'Inactivo'}</td>`;
@@ -529,6 +520,7 @@ function resetForm() {
 
 function openCreateForm() {
   resetForm();
+  renderFamilyCheckboxes(userStudent, users);
   openModalById('user-form-modal');
 }
 
@@ -544,7 +536,7 @@ function openEditForm(userId) {
   userRole.value = user.role || 'STUDENT';
   updateFieldVisibility();
   if (userCenter) userCenter.value = user.schoolId || '';
-  if (userStudent) userStudent.value = user.linkedStudentId || '';
+  renderFamilyCheckboxes(userStudent, users, userFamilyLinks(user));
   if (userBirthDate) userBirthDate.value = user.birthDate || '';
   if (userFormTitle) userFormTitle.textContent = `Editar ${user.name}`;
   if (userFormSubmit) userFormSubmit.textContent = 'Guardar cambios';
@@ -603,7 +595,8 @@ async function submitUserForm(event) {
   }
 
   if (mode === 'student') {
-    payload.linkedStudentId = formData.get('linkedStudentId') || null;
+    payload.linkedStudentIds = formData.getAll('linkedStudentIds');
+    if (userId) payload.previousLinkedStudentIds = userFamilyLinks(users.find((u) => u.id === userId));
   }
 
   if (isStudent) {
@@ -627,8 +620,8 @@ async function submitUserForm(event) {
     setMessage(userFormError, 'Indica la fecha de nacimiento del alumno.', true);
     return;
   }
-  if (mode === 'student' && !payload.linkedStudentId) {
-    setMessage(userFormError, 'Selecciona el estudiante vinculado a esta familia.', true);
+  if (mode === 'student' && !userId && !payload.linkedStudentIds.length) {
+    setMessage(userFormError, 'Selecciona al menos un hijo para la familia.', true);
     return;
   }
 

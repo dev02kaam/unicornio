@@ -69,6 +69,7 @@ function renderNotifications(notifications) {
       <span class="notification-dot" aria-hidden="true"></span>
       <div class="notification-copy">
         <h2>${escapeMarkup(notification.title)}</h2>
+        ${notification.student ? `<a href="/child.html?alumno=${encodeURIComponent(notification.student.id)}">${escapeMarkup(notification.student.name || notification.student.id)}</a>` : ''}
         <p>${escapeMarkup(notification.body)}</p>
         <time datetime="${escapeMarkup(notification.createdAt)}">${escapeMarkup(formatDate(notification.createdAt))}</time>
       </div>
