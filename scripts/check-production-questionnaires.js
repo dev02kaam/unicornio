@@ -447,21 +447,33 @@ async function main() {
     const newAttempt = (await call('3','post','/questionnaire-participants/' + pupil.id + '/attempts', {}, 201)).attempt.id;
     const sibling = newUsers.STUDENT.public_id;
     const familyPath = '/users/' + identities.get('5').public_id;
-    const both = {previousLinkedStudentIds:[tabletStudent],linkedStudentIds:[tabletStudent,sibling]};
+    const both = {previousLinkedStudentIds:[tabletStudent],linkedStudentIds:[tabletStudent,sibling],
+      familyRelationships:[{studentId:tabletStudent,relationship:'Madre',previousRelationship:null},
+        {studentId:sibling,relationship:'Tutor/a legal'}]};
     await call('5','patch',familyPath,both,403);
     await call('1','patch',familyPath,both);
     await call('1','patch',familyPath,both,409);
     const children = async () => (await call('5','get','/auth/me')).user.context.children.map((c) => c.linkedStudent.id).sort();
     assert.deepEqual(await children(), [tabletStudent,sibling].sort());
+    const familyContext = (await call('5','get','/auth/me')).user.context;
+    assert.equal(familyContext.children.find((c) => c.linkedStudent.id === tabletStudent).relationship,'Madre');
+    assert.equal(familyContext.children.find((c) => c.linkedStudent.id === sibling).relationship,'Tutor/a legal');
+    await call('1','patch',familyPath,{familyRelationships:[{studentId:tabletStudent,relationship:'Padre',previousRelationship:null}]},409);
     const siblingNotice = randomUUID();
     await setup.query(`insert into unicornio_notifications (id,recipient_user_id,family_student_id,kind,title,body,created_at)
       values ($1,'5',$2,'FAMILY_HELP_NOTICE','Solicitud de ayuda recibida','Aviso de prueba',now())`,[siblingNotice,sibling]);
     assert.equal((await call('5','get','/notifications')).notifications.find((n) => n.id === siblingNotice).student.id, sibling);
     const registration = { name:'Familia de prueba',role:'FAMILY',email:'hogar@example.test',
-      password:'FamiliaFicticia-2026', linkedStudentIds:[tabletStudent,sibling] };
+      password:'FamiliaFicticia-2026', linkedStudentIds:[tabletStudent,sibling],
+      familyRelationships:[{studentId:tabletStudent,relationship:'Padre'}] };
     const createdFamily = (await call('1','post','/users',registration,201)).user;
     assert.deepEqual(createdFamily.linkedStudentIds.sort(), [tabletStudent,sibling].sort());
     assert.ok((await call('1','get','/users')).users.find((u) => u.id === createdFamily.id).linkedStudentIds.includes(sibling));
+    const guardians = (await call('3','get','/auth/me')).user.context.linkedGuardians;
+    assert.ok(guardians.some((g) => g.relationship === 'Madre'));
+    assert.ok(guardians.some((g) => g.relationship === 'Padre' && g.name === registration.name));
+    assert.ok(guardians.every((g) => Object.keys(g).sort().join(',') === 'name,relationship'));
+    assert.ok(!JSON.stringify((await call('5','get','/auth/me')).user.context).includes(registration.name));
     const siblingConsent = (await setup.query(`insert into unicornio_consents
       (student_user_id,family_user_id,center_id,legal_version_id,requested_by_user_id,status)
       values ($1,$2,$3,$4,$5,'ACCEPTED') returning public_id`,
@@ -527,8 +539,8 @@ async function main() {
     const adminColumns = (await call('1','get','/enrollment/options')).columns;
     const baseRow = ['alumno-externo-1','Alumno de prueba','2013-04-04','tutor@example.test','Tutor de prueba','autorizado','2025-01-15','Papel A'];
     const csv = (columns,items) => [columns,...items].map((r) => columns.map((_,i) => r[i] || '').join(';')).join('\n');
-    const batch = {groupId:group,csv:csv(professionalColumns,[baseRow,
-      [...baseRow.slice(0,3),'tutor2@example.test','Otra tutora',...baseRow.slice(5)],
+    const batch = {groupId:group,csv:csv(professionalColumns,[[...baseRow,'','Padre'],
+      [...baseRow.slice(0,3),'tutor2@example.test','Otra tutora',...baseRow.slice(5),'','madre'],
       ['alumno-externo-2','Segunda alumna','2014-06-07',...baseRow.slice(3,5),'','','']])};
     await call('11','post','/enrollment/preview',batch,403);
     await call('2','post','/enrollment/preview',batch,403);
@@ -537,6 +549,21 @@ async function main() {
     assert.equal((await setup.query('select count(*)::int as n from unicornio_enrollment_references')).rows[0].n,0);
     await call('6','post','/enrollment/confirm',{...batch,token:preview.token});
     assert.deepEqual((await call('6','post','/enrollment/preview',batch)).counts,{});
+    const oldTemplate = professionalColumns.filter((column) => column !== 'parentesco');
+    assert.deepEqual((await call('6','post','/enrollment/preview',{groupId:group,csv:csv(oldTemplate,[baseRow])})).counts,{});
+    const correctRole = {groupId:group,csv:csv(professionalColumns,[[...baseRow,'','Tutora legal']])};
+    const correction = await call('6','post','/enrollment/preview',correctRole);
+    assert.deepEqual(correction.counts,{updateRelationship:1});
+    const conflicting = {groupId:group,csv:csv(professionalColumns,[[...baseRow,'','Padre'],[...baseRow,'','Madre']])};
+    assert.equal((await call('6','post','/enrollment/preview',conflicting)).valid,false);
+    await call('6','post','/enrollment/confirm',{...correctRole,token:correction.token});
+    assert.deepEqual((await call('6','post','/enrollment/preview',correctRole)).counts,{});
+    const importedGuardians = (await setup.query(`select f.email,l.relationship from unicornio_family_links l
+      join unicornio_users f on f.id=l.family_user_id join unicornio_users s on s.id=l.student_user_id
+      join unicornio_enrollment_references r on r.student_id=s.public_id::text
+      where r.reference='alumno-externo-1' order by f.email`)).rows;
+    assert.deepEqual(Object.fromEntries(importedGuardians.map((r) => [r.email,r.relationship])),
+      {'tutor@example.test':'Tutor/a legal','tutor2@example.test':'Madre'});
     assert.equal((await setup.query("select count(*)::int as n from unicornio_family_links l join unicornio_users f on l.family_user_id=f.id where f.email='tutor@example.test'")).rows[0].n,2);
     const {rows:[imported]}=await setup.query("select student_id from unicornio_enrollment_references where reference='alumno-externo-1'");
     const externalRow = (await call('6','get','/enrollment/groups/'+group)).find((p) => p.id===imported.student_id);

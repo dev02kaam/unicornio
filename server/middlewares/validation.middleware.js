@@ -10,6 +10,8 @@ const {
 } = require('../utils/constants');
 
 const id = z.string().trim().min(1).max(100);
+const relationship = z.enum(require('../utils/family-relationships').relationshipTypes).nullable();
+const relationshipEdits = z.array(z.object({studentId: id, relationship, previousRelationship: relationship.optional()}).strict()).optional();
 const shortText = z.string().trim().min(1).max(120);
 const email = z.string().trim().max(254).email().transform((value) => value.toLowerCase());
 const password = z.string().min(8).max(128);
@@ -43,6 +45,7 @@ const optionalUserFields = {
   linkedStudentId: id.nullable().optional(),
   linkedStudentIds: z.array(id).optional(),
   previousLinkedStudentIds: z.array(id).optional(),
+  familyRelationships: relationshipEdits,
   birthDate: z.union([dateOnly, z.literal(''), z.null()]).optional(),
   ageRange: z.string().trim().max(20).nullable().optional(),
 };
@@ -58,6 +61,7 @@ const adminCreateUserSchema = z.object({
   linkedStudentId: id.nullable().optional(),
   linkedStudentIds: z.array(id).optional(),
   birthDate: z.union([dateOnly, z.literal(''), z.null()]).optional(),
+  familyRelationships: relationshipEdits,
   ageRange: z.string().trim().max(20).nullable().optional(),
 }).strict().superRefine((value, context) => {
   if (['TEACHER', 'PROFESSIONAL', 'STUDENT'].includes(value.role) && !value.schoolId) {

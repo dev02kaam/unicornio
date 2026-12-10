@@ -1,7 +1,7 @@
 const { AppError } = require('./errors');
 
 const territoryFields = ['pais','region','provincia','municipio','codigo_centro','centro','curso_academico','grupo'];
-const studentFields = ['id_alumno','nombre_alumno','fecha_nacimiento','email_tutor','nombre_tutor','autorizacion','fecha_autorizacion','referencia_documento','procedencia'];
+const studentFields = ['id_alumno','nombre_alumno','fecha_nacimiento','email_tutor','nombre_tutor','autorizacion','fecha_autorizacion','referencia_documento','procedencia','parentesco'];
 const columnsFor = (role) => role === 'ADMIN' ? [...territoryFields,...studentFields] : [...studentFields];
 const fail = (message) => { throw new AppError(message,400); };
 

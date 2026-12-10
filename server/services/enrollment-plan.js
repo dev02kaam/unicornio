@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { AppError } = require('../utils/errors');
+const { csvRelationship } = require('../utils/family-relationships');
 const { key, validDate, permissionChange } = require('./external-permissions.service');
 
 const fold = (v) => String(v || '').normalize('NFC').trim().toLocaleLowerCase('es');
@@ -9,6 +10,7 @@ const permissionStates = { autorizado:'ACCEPTED', revocado:'REVOKED', pendiente:
 
 function planEnrollment(actor, data, selectedGroup, rows) {
   const ops = [], results = [], seen = new Set(), pupils = new Map(), declarations = new Map();
+  const declaredRelationships = new Map();
   const { groups, centers, years, users, links, refs, permissions, memberships } = data;
   const group = data.allowed.find((g) => g.id === selectedGroup);
   if (actor.role === 'PROFESSIONAL' && !group) throw new AppError('Selecciona uno de tus grupos activos.',403);
@@ -68,14 +70,28 @@ function planEnrollment(actor, data, selectedGroup, rows) {
         u = add('student',{name:v.nombre_alumno,birthDate:v.fecha_nacimiento,groupId:g.id,centerId:g.centerId,reference:ref,role:'STUDENT'});
         users.set(u.id,u); refs.set(ref,u.id); memberships.add(key(u.id,g.id));
       }
-      if (v.email_tutor || v.nombre_tutor) {
+      let guardian;
+      if (v.email_tutor || v.nombre_tutor || v.parentesco) {
+        const relationship = csvRelationship(v.parentesco);
+        guardian = {name:v.nombre_tutor,relationship};
         const email = fold(v.email_tutor);
         if (!required(email,254) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !required(v.nombre_tutor,120)) issue('Indica un email y un nombre válidos para el tutor.');
         let family = data.byEmail.get(email);
         if (family && (family.role !== 'FAMILY' || family.isActive === false || fold(family.name) !== fold(v.nombre_tutor))) issue('Revisa los datos del tutor.');
         if (!family) { family = add('family',{name:v.nombre_tutor,email,role:'FAMILY'}); data.byEmail.set(email,family); }
         const link = key(family.id,u.id);
-        if (!links.has(link)) { add('link',{family:family.id,student:u.id}); links.add(link); }
+        if (relationship && declaredRelationships.has(link) && declaredRelationships.get(link) !== relationship) {
+          issue('El mismo familiar tiene dos parentescos distintos con este alumno en el archivo.');
+        }
+        if (relationship) declaredRelationships.set(link,relationship);
+        const previous = links.get(link);
+        if (!links.has(link)) {
+          add('link',{family:family.id,student:u.id,relationship});
+          links.set(link,relationship);
+        } else if (relationship && previous !== relationship) {
+          add('updateRelationship',{family:family.id,student:u.id,relationship,previous});
+          links.set(link,relationship);
+        }
       }
       const rawStatus = fold(v.autorizacion);
       if (rawStatus && !Object.hasOwn(permissionStates,rawStatus)) issue('Autorización válida: autorizado, revocado o pendiente.');
@@ -93,7 +109,7 @@ function planEnrollment(actor, data, selectedGroup, rows) {
         }
       }
       const path = actor.role === 'ADMIN' ? [v.pais,v.region,v.provincia,v.municipio,v.centro+' ('+v.codigo_centro+')',v.curso_academico,v.grupo].join(' → ') : g.name;
-      results.push({line,reference:v.id_alumno,path,actions:ops.slice(start).map((o) => o.type)});
+      results.push({line,reference:v.id_alumno,path,guardian,actions:ops.slice(start).map((o) => o.type)});
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       results.push({line,error:e.message});

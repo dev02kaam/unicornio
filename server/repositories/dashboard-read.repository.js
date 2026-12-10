@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { database } = require('../config/database');
 const { canViewConsent } = require('../utils/consents.helpers');
+const { storedRelationship } = require('../utils/family-relationships');
 
 // These reads bridge the synchronous organization services to the relational
 // production schema. Each request owns its data; nothing is cached globally.
@@ -36,7 +37,7 @@ const queries = {
     a.created_at as "createdAt"
     from unicornio_group_assignments a join unicornio_users u on u.id = a.user_id
     join unicornio_groups g on g.id = a.group_id order by a.is_primary desc, a.created_at`,
-  familyLinks: `select f.public_id as "familyUserId", s.public_id as "studentId"
+  familyLinks: `select f.public_id as "familyUserId", s.public_id as "studentId", l.relationship
     from unicornio_family_links l join unicornio_users f on f.id = l.family_user_id
     join unicornio_users s on s.id = l.student_user_id
     where l.active_from <= now() and (l.active_until is null or l.active_until > now())
@@ -95,8 +96,12 @@ async function loadDashboardReadCollections(currentUser, executor = database) {
       .find((a) => a.userId === user.id && a.isActive)?.centerId || null;
     user.groupId = collections.userGroupAssignments
       .find((a) => a.userId === user.id && a.isActive)?.groupId || null;
-    if (user.role === 'FAMILY') user.linkedStudentIds = collections.familyLinks
-      .filter((link) => link.familyUserId === user.id).map((link) => link.studentId);
+    if (user.role === 'FAMILY') {
+      const links = collections.familyLinks.filter((link) => link.familyUserId === user.id);
+      user.linkedStudentIds = links.map((link) => link.studentId);
+      user.familyRelationships = links.filter((link) => storedRelationship(link.relationship))
+        .map(({studentId,relationship}) => ({studentId,relationship}));
+    }
     user.linkedStudentId = user.linkedStudentIds?.[0] || null;
   }
   const actor = collections.users.find((user) => user.id === currentUser.id) || currentUser;

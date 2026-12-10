@@ -408,8 +408,8 @@ async function loadProfile() {
   if (childAgeRange) childAgeRange.textContent = targetStudent?.ageRange || 'Sin rango';
   if (childFamilyLabel) childFamilyLabel.textContent = role === 'FAMILY' ? 'Cuenta familiar' : 'Familia vinculada';
   if (childFamilyName) childFamilyName.textContent = role === 'FAMILY'
-    ? currentUser.name || '-'
-    : context.linkedFamily?.name || 'Sin familia vinculada';
+    ? formatGuardian({name:currentUser.name, relationship:context.relationship})
+    : context.linkedGuardians?.map(formatGuardian).join(', ') || context.linkedFamily?.name || 'Sin familia vinculada';
   if (childId) childId.textContent = targetStudent?.id || '-';
   if (childCreatedAt) childCreatedAt.textContent = formatDate(targetStudent?.createdAt);
   if (childUpdatedAt) childUpdatedAt.textContent = formatDate(targetStudent?.updatedAt);

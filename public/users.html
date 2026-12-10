@@ -135,6 +135,26 @@
       </div>
     </section>
 
+    <section id="student-family-modal" class="modal" hidden aria-hidden="true" data-native-selects>
+      <div class="modal__backdrop" data-close-modal="student-family-modal"></div>
+      <div class="modal__panel modal__panel--small" role="dialog" aria-modal="true" aria-labelledby="student-family-title">
+        <div class="modal__header">
+          <h2 id="student-family-title">Familia del alumno</h2>
+          <button class="button secondary" type="button" data-close-modal="student-family-modal">Cerrar</button>
+        </div>
+        <ul id="student-family-list"></ul>
+        <form id="student-family-form" class="dialog-form-grid">
+          <label>Cuenta familiar<select id="guardian-account" required></select></label>
+          <label>Parentesco con este alumno<select id="guardian-relationship"></select></label>
+          <p id="guardian-status" role="status" hidden></p>
+          <div class="modal__footer">
+            <button type="button" id="create-guardian" class="button secondary">Crear cuenta familiar</button>
+            <button type="submit" class="button primary">Guardar vínculo</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
     <section id="user-columns-modal" class="modal" hidden aria-hidden="true">
       <div class="modal__backdrop" data-close-modal="user-columns-modal"></div>
       <div class="modal__panel modal__panel--small" role="dialog" aria-modal="true" aria-labelledby="user-columns-title">

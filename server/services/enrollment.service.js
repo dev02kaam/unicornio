@@ -6,6 +6,7 @@ const { AppError } = require('../utils/errors');
 const { key, permissionChange, recordPermission } = require('./external-permissions.service');
 const { columnsFor, readCsv } = require('../utils/enrollment-csv');
 const { familyStudentIds } = require('../models/user.model');
+const { relationshipFor, storedRelationship } = require('../utils/family-relationships');
 const { planEnrollment } = require('./enrollment-plan');
 
 const missing = () => new AppError('Grupo o alumno no disponible en tu ámbito.',404);
@@ -48,15 +49,15 @@ function run(actor, action, {write = false, importRows, groupId} = {}) {
     const users = demo ? org.users : (await client.query(`select public_id as id,name,email,role,status='ACTIVE' as "isActive",
       birth_date::text as "birthDate" from unicornio_users where public_id::text=any($1::text[]) or lower(email)=any($2::text[])`,[targets,emails])).rows;
     const relations = demo ? users.filter((u) => u.role === 'FAMILY').flatMap((f) =>
-      familyStudentIds(f).map((s) => key(f.id,s))) :
-      (await client.query(`select f.public_id as f,s.public_id as s from unicornio_family_links l join unicornio_users f on f.id=l.family_user_id
+      familyStudentIds(f).map((s) => [key(f.id,s),relationshipFor(f,s)])) :
+      (await client.query(`select f.public_id as f,s.public_id as s,l.relationship from unicornio_family_links l join unicornio_users f on f.id=l.family_user_id
        join unicornio_users s on s.id=l.student_user_id where lower(f.email)=any($1::text[]) and l.active_from<=now()
-       and (l.active_until is null or l.active_until>now())`,[emails])).rows.map((r) => key(r.f,r.s));
+       and (l.active_until is null or l.active_until>now())`,[emails])).rows.map((r) => [key(r.f,r.s),storedRelationship(r.relationship)]);
     const permissions = await client.query(`select student_id,center_id,status,effective_date::text as date,evidence,source,revision
       from unicornio_external_permissions where student_id=any($1::text[])`,[targets]);
     Object.assign(data,{
       users:new Map(users.map((u) => [u.id,u])),byEmail:new Map(users.map((u) => [u.email.toLowerCase(),u])),
-      refs:new Map(refs.rows.map((r) => [r.reference,r.student_id])), links:new Set(relations),
+      refs:new Map(refs.rows.map((r) => [r.reference,r.student_id])), links:new Map(relations),
       permissions:new Map(permissions.rows.map((r) => [key(r.student_id,r.center_id),r])) });
     return action(client,data,patch);
   }
@@ -143,15 +144,24 @@ async function applyPlan(client,patch,actor,ops,data) {
     } else if (type === 'updateStudent') {
       if (patch) patch('users',{id,name:r.name,birthDate:r.birthDate,updatedAt:now});
       else await client.query('update unicornio_users set name=$2,birth_date=$3,updated_at=now() where public_id=$1',[id,r.name,r.birthDate]);
-    } else if (type === 'link') {
+    } else if (type === 'link' || type === 'updateRelationship') {
       const f = resolve(r.family), s = resolve(r.student);
       if (patch) {
         const existing = data.users.get(f);
-        const children = families.get(f) || new Set(familyStudentIds(existing));
-        children.add(s); families.set(f,children);
-        patch('users',{id:f,linkedStudentId:[...children][0],linkedStudentIds:[...children]});
-      } else await client.query(`insert into unicornio_family_links(family_user_id,student_user_id)
-        select f.id,s.id from unicornio_users f,unicornio_users s where f.public_id=$1 and s.public_id=$2`,[f,s]);
+        const children = families.get(f) || new Map(familyStudentIds(existing).map((id) => [id,relationshipFor(existing,id)]));
+        children.set(s,r.relationship);
+        families.set(f,children);
+        const linkedStudentIds = [...children.keys()];
+        const familyRelationships = [...children].filter(([,label]) => label).map(([studentId,relationship]) => ({studentId,relationship}));
+        patch('users',{id:f,linkedStudentId:linkedStudentIds[0],linkedStudentIds,familyRelationships});
+      } else if (type === 'link') {
+        await client.query(`insert into unicornio_family_links(family_user_id,student_user_id,relationship)
+          select f.id,s.id,$3 from unicornio_users f,unicornio_users s where f.public_id=$1 and s.public_id=$2`,[f,s,r.relationship]);
+      } else {
+        await client.query(`update unicornio_family_links l set relationship=$3 from unicornio_users f,unicornio_users s
+          where l.family_user_id=f.id and l.student_user_id=s.id and f.public_id=$1 and s.public_id=$2
+          and l.active_from<=now() and (l.active_until is null or l.active_until>now())`,[f,s,r.relationship]);
+      }
     } else if (type === 'permission') await recordPermission(client,actor,resolve(r.student),resolve(r.center),r);
   }
 }

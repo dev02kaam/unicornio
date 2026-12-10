@@ -1238,9 +1238,28 @@ function userFamilyLinks(user) {
   return user?.linkedStudentIds || (user?.linkedStudentId ? [user.linkedStudentId] : []);
 }
 
-function renderFamilyCheckboxes(container, students, selected = []) {
+function populateRelationshipSelect(select, value = '', emptyLabel = 'Sin especificar') {
+  const labels = ['Padre','Madre','Tutor/a legal'];
+  select.replaceChildren(new Option(emptyLabel,''),...labels.map((label) => new Option(label,label)));
+  select.value = value || '';
+}
+
+function familyRelationshipEdits(container) {
+  return [...(container?.querySelectorAll('select[data-student-id]:enabled') || [])]
+    .filter((select) => select.value !== select.dataset.previousRelationship)
+    .map((select) => ({ studentId:select.dataset.studentId, relationship:select.value || null,
+      previousRelationship:select.dataset.previousRelationship || null }));
+}
+
+function formatGuardian(guardian) {
+  return guardian.relationship ? guardian.name + ' (' + guardian.relationship + ')' : guardian.name;
+}
+
+function renderFamilyCheckboxes(container, students, selected = [], relationships = []) {
   if (!container) return;
+  container.dataset.nativeSelects = '';
   const choices = students.filter((s) => s.role === 'STUDENT' && (s.isActive || selected.includes(s.id)));
+  choices.sort((a,b) => Number(selected.includes(b.id)) - Number(selected.includes(a.id)));
   container.replaceChildren(...choices.map((student) => {
     const label = document.createElement('label');
     const box = document.createElement('input');
@@ -1249,7 +1268,18 @@ function renderFamilyCheckboxes(container, students, selected = []) {
     box.value = student.id;
     box.defaultChecked = selected.includes(student.id);
     label.append(box, document.createTextNode((student.name || 'Alumno') + ' · ' + student.id));
-    return label;
+    const row = document.createElement('div');
+    const select = document.createElement('select');
+    const current = relationships.find((r) => r.studentId === student.id);
+    select.dataset.studentId = student.id;
+    select.dataset.previousRelationship = (current && Object.hasOwn(current,'previousRelationship') ? current.previousRelationship : current?.relationship) || '';
+    select.setAttribute('aria-label','Parentesco con ' + student.name);
+    populateRelationshipSelect(select,current?.relationship);
+    const toggle = () => { select.hidden = select.disabled = !box.checked; };
+    box.addEventListener('change',toggle);
+    toggle();
+    row.append(label,select);
+    return row;
   }));
   if (!choices.length) container.textContent = 'No hay alumnos disponibles.';
 }

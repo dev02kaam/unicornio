@@ -1,4 +1,4 @@
-/* global apiRequest, sessionReady, getTokenRole, renderRoleNavigation, getApiErrorMessage */
+/* global apiRequest, sessionReady, getTokenRole, renderRoleNavigation, getApiErrorMessage, populateRelationshipSelect, formatGuardian */
 (() => {
   const el = (id) => document.getElementById(id);
   const fields = {pais:'País',region:'Comunidad o región',provincia:'Provincia',municipio:'Municipio',codigo_centro:'Código del centro',
@@ -6,7 +6,7 @@
     fecha_nacimiento:'Fecha de nacimiento',email_tutor:'Email del tutor',nombre_tutor:'Nombre del tutor',autorizacion:'Autorización',
     fecha_autorizacion:'Fecha de autorización o retirada',referencia_documento:'Referencia del documento',procedencia:'Procedencia del documento'};
   const labels = {year:'Curso académico nuevo',center:'Centro nuevo',group:'Grupo nuevo',student:'Alta de alumno',updateStudent:'Ficha actualizada',
-    family:'Alta de tutor',link:'Vínculo familiar',permission:'Cambio de permiso'};
+    family:'Alta de tutor',link:'Vínculo familiar',updateRelationship:'Parentesco actualizado',permission:'Cambio de permiso'};
   const statuses = {PENDING:'Pendiente de verificar',ACCEPTED:'Autorizado',REVOKED:'Revocado'};
   let config, staged, result, students = [], version = 0, rosterVersion = 0;
   const csvLine = (cells) => cells.map((v) => '"' + String(v).replaceAll('"','""') + '"').join(';');
@@ -36,6 +36,11 @@
         const title=document.createElement('strong');
         title.textContent='Fila '+r.line+(r.reference?' · ID '+r.reference:'');
         li.append(title,document.createTextNode(' · '+reportText(r)));
+        if (r.guardian) {
+          const family = document.createElement('small');
+          family.textContent = formatGuardian(r.guardian);
+          li.append(family);
+        }
         if(r.path){const path=document.createElement('small');path.textContent=r.path;li.append(path);}
         return li;
       }));
@@ -91,8 +96,28 @@
     const current=version;
     try {const csv=await f.text(); if(current===version) await review(csv);} catch(e) {el('batch-status').textContent=getApiErrorMessage(e);}
   };
-  el('manual-form').onsubmit=(event) => {event.preventDefault();const d=new FormData(event.currentTarget);
-    review(csvLine(config.columns)+'\n'+csvLine(config.columns.map((c) => d.get(c) || '')));};
+  const guardianFields = ['nombre_tutor','email_tutor','parentesco'];
+  function addGuardian() {
+    const row = el('manual-guardian').content.firstElementChild.cloneNode(true);
+    populateRelationshipSelect(row.querySelector('select'),'','Conservar el parentesco actual');
+    const remove = row.querySelector('[data-remove-guardian]');
+    remove.hidden = !el('manual-guardians').children.length;
+    remove.onclick = () => { row.remove(); invalidate(); };
+    el('manual-guardians').append(row);
+    return row;
+  }
+  el('add-guardian').onclick = () => { addGuardian().querySelector('input').focus(); invalidate(); };
+  el('manual-form').onsubmit = (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const guardians = [...el('manual-guardians').children].map((row) =>
+      Object.fromEntries(guardianFields.map((name) => [name,row.querySelector('[name="'+name+'"]').value.trim()])))
+      .filter((guardian) => Object.values(guardian).some(Boolean));
+    if (!guardians.length) guardians.push({});
+    const rows = guardians.map((guardian) => csvLine(config.columns.map((field) =>
+      guardianFields.includes(field) ? guardian[field] || '' : data.get(field) || '')));
+    review([csvLine(config.columns),...rows].join('\n'));
+  };
   el('report').onclick=() => {if(result) download('informe-altas.csv',csvLine(['fila','resultado'])+'\r\n'+result.results.map((r)=>csvLine([r.line,reportText(r)])).join('\r\n'));};
   el('confirm').onclick=async () => {
     if(!staged)return;
@@ -121,12 +146,13 @@
       await loadGroups();
       el('scope-field').hidden=role==='ADMIN';
       el('source-note').textContent=role==='ADMIN'?'Indica la ruta territorial en cada fila. La vista previa muestra los centros, grupos y cursos que se crearán.':'Elige el grupo de destino. Su centro y su curso académico se aplican a toda la carga.';
-      for(const field of config.columns) {
+      addGuardian();
+      for(const field of config.columns.filter((name) => !guardianFields.includes(name))) {
         const label=document.createElement('label');label.textContent=fields[field];
         const input=document.createElement(field==='autorizacion'?'select':'input');input.name=field;
         if(field==='autorizacion')input.append(new Option('Conservar estado',''),new Option('Autorizado','autorizado'),new Option('Revocado','revocado'));
-        else input.type=field.startsWith('fecha_')?'date':field==='email_tutor'?'email':'text';
-        input.required=!['email_tutor','nombre_tutor','autorizacion','fecha_autorizacion','referencia_documento','procedencia'].includes(field);
+        else input.type=field.startsWith('fecha_')?'date':'text';
+        input.required=!['autorizacion','fecha_autorizacion','referencia_documento','procedencia'].includes(field);
         label.append(input);el('manual-fields').append(label);
       }
       el('template').onclick=()=>download('plantilla-'+role.toLowerCase()+'.csv',config.columns.join(';')+'\r\n');

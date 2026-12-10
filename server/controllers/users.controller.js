@@ -67,7 +67,7 @@ async function updateUserController(req, res, next) {
       throw new AppError('No autorizado para modificar este usuario.', 403);
     }
 
-    const familyEdit = req.body.role === 'FAMILY' || req.body.linkedStudentIds !== undefined || req.body.linkedStudentId != null;
+    const familyEdit = req.body.role === 'FAMILY' || req.body.linkedStudentIds !== undefined || req.body.linkedStudentId != null || req.body.familyRelationships !== undefined;
     const user = env.appProfile === 'production' && familyEdit
       ? await saveFamilyUser(req.params.id, req.body) : await updateUser(req.params.id, req.body, { canUpdateRole: true });
     await database.flush();

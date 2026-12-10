@@ -25,6 +25,10 @@ const userCenter = document.getElementById('user-center');
 const userStudent = document.getElementById('user-student');
 const userFormError = document.getElementById('user-form-error');
 const userFormSuccess = document.getElementById('user-form-success');
+const guardianForm = document.getElementById('student-family-form');
+const guardianAccount = document.getElementById('guardian-account');
+const guardianRelationship = document.getElementById('guardian-relationship');
+const guardianStatus = document.getElementById('guardian-status');
 
 let currentUser = null;
 let users = [];
@@ -477,7 +481,8 @@ function renderUsers() {
         return `
           <td class="table-cell-actions">
             <button class="button ghost table-row-action" type="button" data-edit-user="${escapeUserMarkup(user.id)}">Editar</button>
-            ${user.role === 'STUDENT' && user.isActive ? `<a class="button ghost table-row-action" href="/territorio.html?alumno=${encodeURIComponent(user.id)}">Traslados</a>` : ''}
+            ${user.role === 'STUDENT' && user.isActive ? `<button class="button ghost table-row-action" type="button" data-student-family="${escapeUserMarkup(user.id)}">Familia</button>
+            <a class="button ghost table-row-action" href="/territorio.html?alumno=${encodeURIComponent(user.id)}">Traslados</a>` : ''}
             <button class="button ghost table-row-action" type="button" data-delete-user="${escapeUserMarkup(user.id)}">Eliminar</button>
           </td>
         `;
@@ -518,9 +523,14 @@ function resetForm() {
   updateFieldVisibility();
 }
 
-function openCreateForm() {
+function openCreateForm(studentId) {
   resetForm();
-  renderFamilyCheckboxes(userStudent, users);
+  userForm.dataset.sourceStudent = studentId || '';
+  if (studentId) {
+    userRole.value = 'FAMILY';
+    updateFieldVisibility();
+  }
+  renderFamilyCheckboxes(userStudent, users, studentId ? [studentId] : []);
   openModalById('user-form-modal');
 }
 
@@ -529,6 +539,7 @@ function openEditForm(userId) {
   if (!user || !userForm) return;
 
   resetForm();
+  userForm.dataset.sourceStudent = '';
   userForm.elements.id.value = user.id;
   userForm.elements.name.value = user.name || '';
   userForm.elements.email.value = user.email || '';
@@ -536,7 +547,7 @@ function openEditForm(userId) {
   userRole.value = user.role || 'STUDENT';
   updateFieldVisibility();
   if (userCenter) userCenter.value = user.schoolId || '';
-  renderFamilyCheckboxes(userStudent, users, userFamilyLinks(user));
+  renderFamilyCheckboxes(userStudent, users, userFamilyLinks(user),user.familyRelationships);
   if (userBirthDate) userBirthDate.value = user.birthDate || '';
   if (userFormTitle) userFormTitle.textContent = `Editar ${user.name}`;
   if (userFormSubmit) userFormSubmit.textContent = 'Guardar cambios';
@@ -556,6 +567,76 @@ async function loadData() {
   renderFilterBuilder();
   applyUserFilters();
 }
+
+function selectedGuardian() {
+  return users.find((user) => user.id === guardianAccount.value);
+}
+
+function guardianLabel(family) {
+  return family?.familyRelationships?.find((r) => r.studentId === guardianForm.dataset.studentId)?.relationship || null;
+}
+
+function renderStudentFamily(studentId) {
+  guardianForm.dataset.studentId = studentId;
+  const student = users.find((u) => u.id === studentId);
+  document.getElementById('student-family-title').textContent = 'Familia de ' + student.name;
+  const families = users.filter((u) => u.role === 'FAMILY' && u.isActive).sort((a,b) => a.name.localeCompare(b.name,'es'));
+  guardianAccount.replaceChildren(new Option('Selecciona una cuenta',''),...families.map((u) => new Option(u.name + ' · ' + u.email,u.id)));
+  populateRelationshipSelect(guardianRelationship);
+  const list = document.getElementById('student-family-list');
+  list.replaceChildren(...families.filter((u) => userFamilyLinks(u).includes(studentId)).map((family) => {
+    const item = document.createElement('li');
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'button ghost table-row-action';
+    edit.textContent = 'Editar';
+    edit.setAttribute('aria-label','Editar parentesco de ' + family.name);
+    edit.onclick = () => {
+      guardianAccount.value = family.id;
+      guardianRelationship.value = guardianLabel(family) || '';
+      guardianRelationship.focus();
+    };
+    item.append(document.createTextNode(family.name + ' · ' + (guardianLabel(family) || 'Sin especificar') + ' '),edit);
+    return item;
+  }));
+  if (!list.children.length) {
+    const empty = document.createElement('li');
+    empty.textContent = 'Sin familiares vinculados.';
+    list.append(empty);
+  }
+}
+
+guardianAccount.addEventListener('change',() => {
+  guardianRelationship.value = guardianLabel(selectedGuardian()) || '';
+  setMessage(guardianStatus,'');
+});
+
+guardianForm.addEventListener('submit',async (event) => {
+  event.preventDefault();
+  const family = selectedGuardian();
+  if (!family) return;
+  const studentId = guardianForm.dataset.studentId;
+  const previous = userFamilyLinks(family);
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await apiRequest('/users/' + encodeURIComponent(family.id),{method:'PATCH',body:JSON.stringify({
+      linkedStudentIds:[...new Set([...previous,studentId])], previousLinkedStudentIds:previous,
+      familyRelationships:[{ studentId, relationship:guardianRelationship.value || null, previousRelationship:guardianLabel(family) }],
+    })});
+    await loadData();
+    renderStudentFamily(studentId);
+    setMessage(guardianStatus,'Vínculo guardado.');
+  } catch (error) {
+    if (error.status === 409) { await loadData(); renderStudentFamily(studentId); }
+    setMessage(guardianStatus,getApiErrorMessage(error),true);
+  } finally { button.disabled = false; }
+});
+
+document.getElementById('create-guardian').addEventListener('click',() => {
+  closeModalById('student-family-modal');
+  openCreateForm(guardianForm.dataset.studentId);
+});
 
 async function loadProfile() {
   const response = await apiRequest('/auth/me');
@@ -596,6 +677,7 @@ async function submitUserForm(event) {
 
   if (mode === 'student') {
     payload.linkedStudentIds = formData.getAll('linkedStudentIds');
+    payload.familyRelationships = familyRelationshipEdits(userStudent);
     if (userId) payload.previousLinkedStudentIds = userFamilyLinks(users.find((u) => u.id === userId));
   }
 
@@ -632,7 +714,13 @@ async function submitUserForm(event) {
     });
     await loadData();
     closeModalById('user-form-modal');
-    showFeedback(userId ? 'Usuario actualizado correctamente.' : 'Usuario creado correctamente.');
+    if (userForm.dataset.sourceStudent && role === 'FAMILY') {
+      renderStudentFamily(userForm.dataset.sourceStudent);
+      setMessage(guardianStatus,'Cuenta familiar creada.');
+      openModalById('student-family-modal');
+    } else {
+      showFeedback(userId ? 'Usuario actualizado correctamente.' : 'Usuario creado correctamente.');
+    }
   } catch (error) {
     setMessage(userFormError, getApiErrorMessage(error), true);
   }
@@ -688,7 +776,7 @@ async function init() {
   }
 }
 
-document.querySelector('[data-open-modal="user-form-modal"]')?.addEventListener('click', openCreateForm);
+document.querySelector('[data-open-modal="user-form-modal"]')?.addEventListener('click', () => openCreateForm());
 refreshUsersButton?.addEventListener('click', loadData);
 addUserFilterButton?.addEventListener('click', () => createFilter());
 clearUserFiltersButton?.addEventListener('click', clearFilters);
@@ -696,6 +784,13 @@ userGlobalSearch?.addEventListener('input', applyUserFilters);
 userRole?.addEventListener('change', updateFieldVisibility);
 userForm?.addEventListener('submit', submitUserForm);
 usersBody?.addEventListener('click', (event) => {
+  const familyButton = event.target.closest('[data-student-family]');
+  if (familyButton) {
+    renderStudentFamily(familyButton.dataset.studentFamily);
+    setMessage(guardianStatus,'');
+    openModalById('student-family-modal');
+    return;
+  }
   const editButton = event.target.closest('[data-edit-user]');
   if (editButton) {
     openEditForm(editButton.getAttribute('data-edit-user'));

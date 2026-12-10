@@ -3,7 +3,8 @@ function sanitizeUser(user, { includePreferences = false, includeFamilyLinks = f
     return null;
   }
 
-  const { passwordHash, unicornGender, linkedStudentIds, ...publicUser } = user;
+  const { passwordHash, unicornGender, linkedStudentIds, familyRelationships, ...publicUser } = user;
+  if ((includeFamilyLinks || includePreferences) && user.role === 'FAMILY') publicUser.familyRelationships = familyRelationships || [];
   if (user.role === 'FAMILY' && !includeFamilyLinks && !includePreferences) delete publicUser.linkedStudentId;
   if (includeFamilyLinks && user.role === 'FAMILY') publicUser.linkedStudentIds = familyStudentIds(user);
   return includePreferences
@@ -23,6 +24,7 @@ function createUserModel(input) {
     groupId: input.groupId ?? null,
     linkedStudentId: input.linkedStudentId ?? null,
     ...(input.linkedStudentIds ? { linkedStudentIds: input.linkedStudentIds } : {}),
+    ...(input.familyRelationships ? { familyRelationships: input.familyRelationships } : {}),
     birthDate: input.birthDate ?? null,
     ageRange: input.ageRange ?? null,
     unicornGender: input.unicornGender ?? null,

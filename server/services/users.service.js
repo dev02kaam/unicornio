@@ -8,6 +8,7 @@ const { CENTER_ASSIGNMENT_ROLES, UNICORN_GENDERS } = require('../utils/constants
 const { hashPassword, verifyPasswordHash } = require('./password.service');
 const { env } = require('../config/env');
 const identityRepository = require('../repositories/identity.repository');
+const { editRelationships } = require('../utils/family-relationships');
 
 function getAllUsers() {
   return database.getUsers().map((user) => sanitizeUser(user, { includeFamilyLinks: true }));
@@ -96,8 +97,9 @@ function ensureCenterAssignment(user, centerId, now) {
   return assignment;
 }
 
-function resolveLinkedStudent(data, role, previous = [], creating = true) {
+function resolveLinkedStudent(data, role, previous = [], creating = true, previousRelationships = []) {
   if (String(role || '').toUpperCase() !== 'FAMILY') {
+    if (data.familyRelationships !== undefined) throw new AppError('El parentesco corresponde a cuentas familiares.', 400);
     return null;
   }
 
@@ -111,7 +113,8 @@ function resolveLinkedStudent(data, role, previous = [], creating = true) {
     if (!child || (!child.isActive && !previous.includes(id))) throw new AppError('Alumno no disponible.', 404);
     if (child.role !== 'STUDENT') throw new AppError('El vínculo debe corresponder a un alumno.', 400);
   }
-  return { linkedStudentId: ids[0] || null, linkedStudentIds: ids };
+  return { linkedStudentId: ids[0] || null, linkedStudentIds: ids,
+    familyRelationships: editRelationships(ids, previousRelationships, data.familyRelationships) };
 }
 
 function normalizeBirthDate(value) {
@@ -292,7 +295,7 @@ function applyUserUpdate(id, updates, options, newHash, patchFamily = null) {
   }
   const user = { ...original };
 
-  const allowedKeys = ['name', 'email', 'password', 'schoolId', 'groupId', 'ageRange', 'birthDate', 'role', 'linkedStudentId', 'linkedStudentIds', 'previousLinkedStudentIds'];
+  const allowedKeys = ['name', 'email', 'password', 'schoolId', 'groupId', 'ageRange', 'birthDate', 'role', 'linkedStudentId', 'linkedStudentIds', 'previousLinkedStudentIds', 'familyRelationships'];
   const patch = pickDefined(updates, allowedKeys);
   const canUpdateRole = Boolean(options.canUpdateRole);
   const roleChanged = patch.role !== undefined && canUpdateRole;
@@ -307,7 +310,7 @@ function applyUserUpdate(id, updates, options, newHash, patchFamily = null) {
     : null;
   const previous = familyStudentIds(user);
   if (!familyLinksMatch(previous, patch.previousLinkedStudentIds)) throw new AppError('Los vínculos han cambiado. Actualiza la lista antes de guardar.', 409);
-  const links = resolveLinkedStudent(patch, nextRole, previous, user.role !== 'FAMILY');
+  const links = resolveLinkedStudent(patch, nextRole, previous, user.role !== 'FAMILY', user.familyRelationships);
 
   if (patch.name !== undefined) {
     if (!isNonEmptyString(patch.name)) {
@@ -368,6 +371,7 @@ function applyUserUpdate(id, updates, options, newHash, patchFamily = null) {
     }
     user.linkedStudentId = null;
     delete user.linkedStudentIds;
+    delete user.familyRelationships;
     user.birthDate = nextRole === 'STUDENT' ? nextBirthDate : null;
   }
 
@@ -376,7 +380,10 @@ function applyUserUpdate(id, updates, options, newHash, patchFamily = null) {
     patchFamily('users', user);
   } else {
     Object.assign(original, user);
-    if (user.role !== 'FAMILY') delete original.linkedStudentIds;
+    if (user.role !== 'FAMILY') {
+      delete original.linkedStudentIds;
+      delete original.familyRelationships;
+    }
     database.persistUsers();
   }
   return sanitizeUser(user, { includeFamilyLinks: true });

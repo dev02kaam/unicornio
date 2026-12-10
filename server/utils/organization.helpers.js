@@ -1,5 +1,6 @@
 const { database } = require('../config/database');
 const { sanitizeUser, familyStudentIds } = require('../models/user.model');
+const { relationshipFor } = require('./family-relationships');
 
 function getCollection(name) {
   return database.getCollection(name) || [];
@@ -37,12 +38,12 @@ function findUserById(id) {
   return getCollection('users').find((item) => item.id === String(id)) || null;
 }
 
-function findFamilyForStudent(studentId) {
-  return getCollection('users').find((item) => (
+function familiesForStudent(studentId) {
+  return getCollection('users').filter((item) => (
     item.isActive
     && String(item.role || '').toUpperCase() === 'FAMILY'
     && familyStudentIds(item).includes(String(studentId))
-  )) || null;
+  ));
 }
 
 function buildUserSummary(user) {
@@ -266,21 +267,22 @@ function getDashboardContextForUser(user) {
     const children = familyStudentIds(user).map(findUserById).filter((u) => u?.role === 'STUDENT' && u.isActive).map((child) => {
       const centerId = findPrimaryCenterIdForUser(child.id) || child.schoolId;
       const groupId = findPrimaryGroupIdForUser(child.id) || child.groupId;
-      return { linkedStudent:buildUserSummary(child), center:findCenterById(centerId), group:findGroupById(groupId),
+      return { linkedStudent:buildUserSummary(child), relationship:relationshipFor(user,child.id), center:findCenterById(centerId), group:findGroupById(groupId),
         teacher:groupId ? buildUserSummary(findPrimaryTeacherForGroup(groupId)) : null };
     });
     return { type:'FAMILY', children, linkedStudent:null, center:null, group:null, teacher:null, ...children[0] };
   }
 
   if (role === 'STUDENT') {
-    const linkedFamily = findFamilyForStudent(user.id);
+    const families = familiesForStudent(user.id);
     const centerId = findPrimaryCenterIdForUser(user.id) || user.schoolId;
     const groupId = findPrimaryGroupIdForUser(user.id) || user.groupId;
     const teacher = groupId ? findPrimaryTeacherForGroup(groupId) : null;
 
     return {
       type: 'STUDENT',
-      linkedFamily: buildUserSummary(linkedFamily),
+      linkedFamily: buildUserSummary(families[0]),
+      linkedGuardians: families.map((u) => ({name:u.name, relationship:relationshipFor(u,user.id)})),
       center: centerId ? findCenterById(centerId) : null,
       group: groupId ? findGroupById(groupId) : null,
       teacher: buildUserSummary(teacher),

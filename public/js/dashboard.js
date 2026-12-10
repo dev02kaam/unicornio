@@ -313,7 +313,7 @@ function updateCreateUserFieldVisibility() {
 
 function renderFamilyStudentOptions() {
   const selected = [...(adminStudentSelect?.querySelectorAll('input:checked') || [])].map((box) => box.value);
-  renderFamilyCheckboxes(adminStudentSelect, adminUsers, selected);
+  renderFamilyCheckboxes(adminStudentSelect, adminUsers, selected, familyRelationshipEdits(adminStudentSelect));
 }
 
 function renderAdminUsersTable() {
@@ -971,7 +971,7 @@ function getDashboardRelationshipContext(role, context, consentSummary = null) {
       summaryTag: 'Resumen breve',
       note: 'Consulta la información familiar vinculada a tu cuenta.',
       highlights: [
-        { label: 'Familia', value: context?.linkedFamily?.name || 'Sin familia' },
+        { label: 'Familia', value: context?.linkedGuardians?.map(formatGuardian).join(', ') || context?.linkedFamily?.name || 'Sin familia' },
         { label: 'Centro', value: context?.center?.name || 'Sin centro' },
         { label: 'Grupo', value: context?.group?.name || 'Sin grupo' },
       ],
@@ -1656,7 +1656,7 @@ if (createUserForm) {
       password: formData.get('password'),
       role,
       schoolId: fieldMode === 'center' ? (formData.get('schoolId') || null) : null,
-      ...(fieldMode === 'student' ? { linkedStudentIds: formData.getAll('linkedStudentIds') } : {}),
+      ...(fieldMode === 'student' ? { linkedStudentIds: formData.getAll('linkedStudentIds'), familyRelationships: familyRelationshipEdits(adminStudentSelect) } : {}),
     };
 
     if (studentRole) {
@@ -1686,6 +1686,7 @@ if (createUserForm) {
 
       setMessage(createUserSuccess, 'Usuario creado correctamente.');
       createUserForm.reset();
+      renderFamilyCheckboxes(adminStudentSelect, adminUsers);
       await loadCentersForAdmin();
       await loadAdminUsers();
       updateCreateUserFieldVisibility();

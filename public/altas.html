@@ -11,11 +11,18 @@
 <section class="design-card"><h2>Incorporar alumnado</h2>
 <p id="source-note"></p><label id="scope-field" hidden>Grupo de destino<select id="scope"></select></label>
 <div class="design-actions"><button class="button secondary" type="button" id="template">Descargar plantilla CSV</button></div>
-<p>Usa el mismo ID para actualizar un alumno. Para añadir varios tutores, repite el ID en una fila por tutor. Las fechas se indican como AAAA-MM-DD.</p>
+<p>Usa una fila por familiar y repite el ID del alumno. La columna opcional «parentesco» admite padre, madre o tutor/a legal. Si la dejas vacía se conserva el parentesco registrado. Usa fechas AAAA-MM-DD.</p>
 <p>Para registrar un permiso indica «autorizado» o «revocado», la fecha y la referencia del documento. Deja esos campos vacíos para conservar el estado actual.</p>
 <label>Archivo CSV (UTF-8)<input type="file" id="file" accept=".csv,text/csv"></label>
 <button class="button primary" type="button" id="preview-file">Revisar archivo</button>
 <details id="manual"><summary>Dar de alta o actualizar un alumno manualmente</summary><form id="manual-form"><div id="manual-fields" class="design-fields"></div>
+<fieldset><legend>Familiares del alumno</legend><div id="manual-guardians"></div>
+<button id="add-guardian" class="button secondary" type="button">Añadir otro familiar</button></fieldset>
+<template id="manual-guardian"><div class="design-fields">
+<label>Nombre del familiar<input name="nombre_tutor" maxlength="120"></label>
+<label>Email del familiar<input name="email_tutor" type="email" maxlength="254"></label>
+<label>Parentesco con este alumno<select name="parentesco"></select></label>
+<button type="button" class="button ghost" data-remove-guardian>Quitar de la ficha</button></div></template>
 <button class="button secondary" type="submit">Revisar ficha</button></form></details>
 <p id="batch-status" role="status"></p><div id="preview" hidden><h3>Vista previa</h3><p id="summary"></p><ol id="rows"></ol>
 <div class="design-actions"><button class="button primary" type="button" id="confirm">Confirmar cambios</button>
