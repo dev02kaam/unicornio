@@ -85,6 +85,10 @@ const openApiDocument = Object.freeze({
     schemas: Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, jsonSchema(schema)])),
   },
   paths: {
+    '/enrollment/students/{id}/evaluation-permission': { parameters:designId, get: { security:[{cookieSession:[]}],
+      summary:'Consultar la autorización externa de un hijo en su centro actual',
+      responses:{200:{description:'Nombre del centro, estado y fecha efectiva'},403:{description:'Requiere cuenta familiar'},
+        404:{description:'Alumno no disponible para esta cuenta'}} } },
     '/enrollment/options': { get: { security: [{ cookieSession: [] }], responses: {200: {description:'Columnas de la plantilla y grupos autorizados'}} } },
     '/enrollment/groups/{id}': { parameters:designId, get: {security:[{cookieSession:[]}],responses:{200:{description:'ID y autorización general del alumnado del grupo'}}} },
     '/enrollment/groups/{id}/students/{student}/history': { parameters:[...designId,{name:'student',in:'path',required:true,schema:{type:'string'}}],

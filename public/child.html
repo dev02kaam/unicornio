@@ -19,7 +19,7 @@
           <span id="child-role-badge" class="badge">Familia</span>
           <h1 id="child-title">Mis hijos</h1>
           <label id="family-child-field" hidden>Seleccionar hijo o hija<select id="family-child"></select></label>
-          <p id="child-hero-copy">Consulta el perfil completo del alumno vinculado y accede a sus consentimientos cuando lo necesites.</p>
+          <p id="child-hero-copy">Consulta la autorización para evaluaciones, el centro y el grupo de tu hijo o hija.</p>
           <div class="action-row dashboard-links">
             <a class="button secondary" href="/dashboard.html">Volver al dashboard</a>
             <a class="button secondary" href="/consents.html">Ir a consentimientos</a>
@@ -40,6 +40,16 @@
       </section>
 
       <section id="child-status-banner" class="status-banner" hidden aria-live="polite"></section>
+
+      <section id="evaluation-permission" class="card org-panel" aria-labelledby="evaluation-permission-title" hidden>
+        <div class="section-header">
+          <h2 id="evaluation-permission-title">Autorización para evaluaciones</h2>
+          <strong id="evaluation-permission-status" class="table-badge" role="status">Consultando…</strong>
+        </div>
+        <p id="evaluation-permission-center" class="table-cell-title"></p>
+        <p id="evaluation-permission-detail"></p>
+        <p id="evaluation-permission-contact" class="field-note" hidden>Para comunicar un cambio o solicitar la retirada, contacta con el centro.</p>
+      </section>
 
       <section class="card org-panel">
         <div class="section-header">
@@ -185,13 +195,13 @@
         </div>
       </section>
 
-      <section class="card org-panel">
+      <section id="child-consents-panel" class="card org-panel" hidden>
         <div class="section-header">
           <div>
-            <span class="badge">Consentimientos</span>
-            <h2 id="child-consents-title">Estado de consentimientos</h2>
+            <span class="badge" hidden>Consentimientos</span>
+            <h2 id="child-consents-title">Historial de solicitudes</h2>
           </div>
-          <span id="child-consents-count" class="org-counter">0 consentimientos</span>
+          <span id="child-consents-count" class="org-counter"></span>
         </div>
 
         <div class="consent-summary-grid child-consent-summary">
@@ -201,18 +211,18 @@
             <p class="quickcard-email">Solicitudes que todavía esperan respuesta familiar.</p>
           </article>
           <article class="dashboard-quickcard">
-            <span class="quickcard-label">Aceptados</span>
+            <span class="quickcard-label">Aceptadas</span>
             <strong id="child-consents-accepted">0</strong>
-            <p class="quickcard-email">Consentimientos válidos para futuras fases.</p>
+            <p class="quickcard-email">Solicitudes que ya se aceptaron.</p>
           </article>
           <article class="dashboard-quickcard">
             <span class="quickcard-label">Otros estados</span>
             <strong id="child-consents-other">0</strong>
-            <p class="quickcard-email">Rechazados, revocados o caducados.</p>
+            <p class="quickcard-email">Solicitudes rechazadas, revocadas o caducadas.</p>
           </article>
         </div>
         <div class="action-row">
-          <a class="button secondary" href="/consents.html">Gestionar consentimientos</a>
+          <a id="child-consents-link" class="button secondary" href="/consents.html">Ver solicitudes anteriores</a>
         </div>
       </section>
     </main>

@@ -166,10 +166,11 @@ function buildConsentSummary(consents, studentId) {
 
 function renderConsents(consentSummary, role) {
   const isStudent = String(role || '').toUpperCase() === 'STUDENT';
+  document.getElementById('child-consents-panel').hidden = !isStudent && !consentSummary.total;
   if (childConsentsCount) {
     const label = isStudent
       ? (consentSummary.total === 1 ? 'permiso' : 'permisos')
-      : (consentSummary.total === 1 ? 'consentimiento' : 'consentimientos');
+      : (consentSummary.total === 1 ? 'solicitud' : 'solicitudes');
     childConsentsCount.textContent = `${consentSummary.total} ${label}`;
   }
   if (childConsentsPending) childConsentsPending.textContent = String(consentSummary.pending);
@@ -190,6 +191,38 @@ function renderConsents(consentSummary, role) {
       if (label) label.textContent = copy[index][0];
       if (description) description.textContent = copy[index][1];
     });
+  }
+}
+
+async function loadFamilyPermission(studentId) {
+  const panel = document.getElementById('evaluation-permission');
+  const badge = document.getElementById('evaluation-permission-status');
+  const detail = document.getElementById('evaluation-permission-detail');
+  panel.hidden = false;
+  try {
+    const {data} = await apiRequest('/enrollment/students/' + encodeURIComponent(studentId) + '/evaluation-permission');
+    const {status, date, centerName} = data;
+    document.getElementById('evaluation-permission-center').textContent = centerName || 'Sin centro activo asignado';
+    document.getElementById('evaluation-permission-contact').hidden = !centerName;
+    if (status === 'ACCEPTED') {
+      badge.textContent = 'Autorizado';
+      badge.classList.add('consent-badge--success');
+      detail.textContent = 'Puede participar en las evaluaciones de este centro. Autorización vigente desde el ' + formatDateOnly(date) + '.';
+    } else if (status === 'REVOKED') {
+      badge.textContent = 'Revocado';
+      badge.classList.add('consent-badge--danger');
+      detail.textContent = 'La autorización se retiró el ' + formatDateOnly(date) + '. Desde esa fecha no puede iniciar nuevas evaluaciones.';
+    } else {
+      badge.textContent = 'Pendiente de verificar';
+      detail.textContent = centerName
+        ? 'El centro aún no ha registrado una autorización vigente. Hasta entonces, no puede participar.'
+        : 'Cuando se asigne un centro, aquí aparecerá su autorización para participar en las evaluaciones.';
+    }
+  } catch (error) {
+    if (error.status === 401) throw error;
+    badge.textContent = 'Consulta no disponible';
+    detail.textContent = error.status === 404 ? 'La ficha ya no está disponible para esta cuenta.'
+      : 'No se ha podido consultar la autorización. Vuelve a cargar la ficha para comprobar su estado.';
   }
 }
 
@@ -306,6 +339,7 @@ async function loadProfile() {
 
   let context = currentUser.context || {};
   if (role === 'FAMILY') {
+    childSummaryName.previousElementSibling.textContent = 'Alumno seleccionado';
     const children = context.children || [];
     const selected = new URLSearchParams(location.search).get('alumno');
     context = (selected ? children.find((c) => c.linkedStudent.id === selected) : children[0]) || {};
@@ -322,6 +356,7 @@ async function loadProfile() {
       return { currentUser, targetStudent: null };
     }
     if (context.linkedStudent) {
+      childSummaryNote.hidden = true;
       for (const link of document.querySelectorAll('a[href="/consents.html"]')) {
         link.href = '/consents.html?alumno=' + encodeURIComponent(context.linkedStudent.id);
       }
@@ -350,13 +385,8 @@ async function loadProfile() {
     childTitle.textContent = role === 'FAMILY' ? 'Mis hijos' : 'Sobre mí';
   }
   document.title = `${role === 'FAMILY' ? targetStudent.name : 'Sobre mí'} | Proyecto Unicornio`;
-  if (childHeroCopy) {
-    childHeroCopy.textContent = role === 'FAMILY'
-      ? 'Consulta el perfil completo de tu hijo/a, su centro, su grupo y los consentimientos relacionados.'
-      : 'Tu cole, tu clase y tus permisos reunidos. Fácil de encontrar cuando lo necesites.';
-  }
-
   if (role === 'STUDENT') {
+    if (childHeroCopy) childHeroCopy.textContent = 'Tu cole, tu clase y tus permisos reunidos. Fácil de encontrar cuando lo necesites.';
     if (childProfileTitle) childProfileTitle.textContent = 'Mis datos';
     if (childContextTitle) childContextTitle.textContent = 'Mi cole y mi clase';
     if (childConsentsTitle) childConsentsTitle.textContent = 'Mis permisos';
@@ -373,9 +403,12 @@ async function loadProfile() {
     if (sectionBadges[0]) sectionBadges[0].textContent = 'Sobre ti';
     if (sectionBadges[1]) sectionBadges[1].textContent = 'Tu día a día';
     const consentBadge = childConsentsTitle?.previousElementSibling;
-    if (consentBadge) consentBadge.textContent = 'Lo importante';
+    if (consentBadge) {
+      consentBadge.hidden = false;
+      consentBadge.textContent = 'Lo importante';
+    }
 
-    const consentAction = document.querySelector('.child-consent-summary + .action-row .button');
+    const consentAction = document.getElementById('child-consents-link');
     if (consentAction) consentAction.textContent = 'Ver mis permisos';
   }
 
@@ -417,22 +450,17 @@ async function loadProfile() {
   const [assignmentsResponse, consentsResponse] = await Promise.all([
     apiRequest(`/users/${targetStudent.id}/assignments`),
     apiRequest('/consents?studentId=' + encodeURIComponent(targetStudent.id)),
+    role === 'FAMILY' ? loadFamilyPermission(targetStudent.id) : null,
   ]);
 
   const consentSummary = buildConsentSummary(consentsResponse.data.consents || [], targetStudent.id);
   renderAssignments(assignmentsResponse.data, context, role);
   renderConsents(consentSummary, role);
 
-  if (childSummaryNote) {
-    if (role === 'STUDENT') {
-      childSummaryNote.textContent = consentSummary.pending > 0
-        ? `${consentSummary.pending === 1 ? 'Hay un permiso' : `Hay ${consentSummary.pending} permisos`} esperando respuesta de tu familia.`
-        : `Todo tranquilo: ${consentSummary.accepted === 1 ? 'tienes un permiso listo' : `tienes ${consentSummary.accepted} permisos listos`}.`;
-    } else {
-      const pendingLabel = consentSummary.pending === 1 ? '1 consentimiento pendiente' : `${consentSummary.pending} consentimientos pendientes`;
-      const acceptedLabel = consentSummary.accepted === 1 ? '1 aceptado' : `${consentSummary.accepted} aceptados`;
-      childSummaryNote.textContent = `${pendingLabel} y ${acceptedLabel}.`;
-    }
+  if (childSummaryNote && role === 'STUDENT') {
+    childSummaryNote.textContent = consentSummary.pending > 0
+      ? `${consentSummary.pending === 1 ? 'Hay un permiso' : `Hay ${consentSummary.pending} permisos`} esperando respuesta de tu familia.`
+      : `Todo tranquilo: ${consentSummary.accepted === 1 ? 'tienes un permiso listo' : `tienes ${consentSummary.accepted} permisos listos`}.`;
   }
 
   return { currentUser, targetStudent };
@@ -471,4 +499,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && getTokenRole() === 'FAMILY') window.location.reload();
+});
 init();

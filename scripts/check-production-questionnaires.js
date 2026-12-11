@@ -225,9 +225,17 @@ async function main() {
     const participant = (await call('6', 'get', campaignPath + '/monitor')).participants.find((p) => p.student.id === identities.get('3').public_id);
     assert.equal(participant.consentId,null);
     const permit = {groupId:group,studentId:identities.get('3').public_id,status:'ACCEPTED',date:'2025-01-15',evidence:'Documento de prueba A',revision:null};
+    const permissionFor = (studentId) => '/enrollment/students/' + studentId + '/evaluation-permission';
+    const familyPermission = permissionFor(permit.studentId);
+    const centerName = (await setup.query('select name from unicornio_centers where id=$1', [centerId])).rows[0].name;
+    const pendingPermission = {centerName, status:'PENDING', date:null};
+    assert.deepEqual(await call('5','get',familyPermission), pendingPermission);
+    await call('13','get',familyPermission,undefined,404);
+    await call('6','get',familyPermission,undefined,403);
     await call('11','put','/enrollment/permission',permit,404);
     await call('5','put','/enrollment/permission',permit,403);
     await call('6','put','/enrollment/permission',permit);
+    assert.deepEqual(await call('5','get',familyPermission), {centerName, status:'ACCEPTED', date:permit.date});
     await call('6', 'post', campaignPath + '/open', {});
     const started = await call('3', 'post', '/questionnaire-participants/' + participant.id + '/attempts', {}, 201);
     assert.equal(started.definition.questions[0].revision, 1);
@@ -417,6 +425,7 @@ async function main() {
     const permissionPath = '/enrollment/permission';
     const currentPermission = async () => (await call('6','get','/enrollment/groups/'+group)).find((p) => p.id===tabletStudent);
     await call('6','put',permissionPath,{...permit,status:'REVOKED',date:'2025-02-01',evidence:'Retirada de prueba',revision:(await currentPermission()).revision});
+    assert.deepEqual(await call('5','get',familyPermission), {centerName, status:'REVOKED', date:'2025-02-01'});
     await device(tabletB,'get','estado',undefined,403);
     await call('3','put','/questionnaire-attempts/'+attemptOnTablet+'/answers',{questionNumber:1,value:'NO'},409);
     await call('6','put',permissionPath,{...permit,date:'2025-03-01',evidence:'Nueva autorización de prueba',revision:(await currentPermission()).revision});
@@ -467,6 +476,11 @@ async function main() {
       password:'FamiliaFicticia-2026', linkedStudentIds:[tabletStudent,sibling],
       familyRelationships:[{studentId:tabletStudent,relationship:'Padre'}] };
     const createdFamily = (await call('1','post','/users',registration,201)).user;
+    await refreshIdentities();
+    for (const guardian of ['5', createdFamily.id]) {
+      assert.deepEqual(await call(guardian,'get',familyPermission), {centerName, status:'ACCEPTED', date:'2025-03-01'});
+      assert.deepEqual(await call(guardian,'get',permissionFor(sibling)), pendingPermission);
+    }
     assert.deepEqual(createdFamily.linkedStudentIds.sort(), [tabletStudent,sibling].sort());
     assert.ok((await call('1','get','/users')).users.find((u) => u.id === createdFamily.id).linkedStudentIds.includes(sibling));
     const guardians = (await call('3','get','/auth/me')).user.context.linkedGuardians;
@@ -484,6 +498,8 @@ async function main() {
     assert.equal(revokedSibling.revocationReason, 'Retirada para este hijo');
     assert.ok((await call('5','get','/consents?studentId=' + tabletStudent)).consents.some((c) => c.status === 'ACCEPTED'));
     await call('1','patch',familyPath,{previousLinkedStudentIds:[tabletStudent,sibling],linkedStudentIds:[sibling]});
+    await call('5','get',familyPermission,undefined,404);
+    assert.equal((await call(createdFamily.id,'get',familyPermission)).status, 'ACCEPTED');
     assert.deepEqual(await children(), [sibling]);
     await call('5','post','/notifications/' + siblingNotice + '/read', {});
     assert.equal((await call('5','get','/consents/' + siblingConsent.public_id)).consent.student.id, sibling);
@@ -512,6 +528,7 @@ async function main() {
     await call('1', 'post', learnerPath + '/transfers', transfer, 201);
     await call('1', 'post', learnerPath + '/transfers', { ...transfer, requestId: randomUUID() }, 409);
     const moved = await call('9', 'get', learnerPath);
+    assert.deepEqual(await call('5','get',familyPermission), {centerName:targetCenter.name, status:'PENDING', date:null});
     await device(tabletB,'get','estado',undefined,403);
     assert.ok(!(await call('6', 'get', rosterPath)).some((r) => r.id === moved.id));
     const destinationRoster = await call('11', 'get', '/territory/groups/' + targetGroup + '/students');

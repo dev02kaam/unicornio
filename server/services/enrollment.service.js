@@ -6,6 +6,7 @@ const { AppError } = require('../utils/errors');
 const { key, permissionChange, recordPermission } = require('./external-permissions.service');
 const { columnsFor, readCsv } = require('../utils/enrollment-csv');
 const { familyStudentIds } = require('../models/user.model');
+const { findPrimaryCenterIdForUser, findCenterById } = require('../utils/organization.helpers');
 const { relationshipFor, storedRelationship } = require('../utils/family-relationships');
 const { planEnrollment } = require('./enrollment-plan');
 
@@ -81,6 +82,37 @@ function roster(actor,groupId) {
         return {id:u.id,reference:data.referencesByStudent.get(u.id) || null,status:p?.status || 'PENDING',date:p?.date || null,revision:p?.revision || null};
       });
   },{groupId});
+}
+
+async function familyEvaluationPermission(actor, studentId) {
+  const unavailable = () => new AppError('Ficha de alumno no disponible.', 404);
+  if (actor.role !== 'FAMILY') throw unavailable();
+  if (env.appProfile === 'demo') {
+    const student = database.getUsers().find((user) => user.id === studentId && user.role === 'STUDENT' && user.isActive);
+    if (!student || !familyStudentIds(actor).includes(studentId)) throw unavailable();
+    const center = findCenterById(findPrimaryCenterIdForUser(studentId) || student.schoolId);
+    if (!center?.isActive) return { centerName:null, status:'PENDING', date:null };
+    const { rows: [permission] } = await database.query(`select status, effective_date::text as date
+      from unicornio_external_permissions where student_id=$1 and center_id=$2`, [studentId,center.id]);
+    return { centerName:center.name, status:permission?.status || 'PENDING', date:permission?.date || null };
+  }
+
+  const { rows: [permission] } = await database.query(`select center.name as "centerName",
+      coalesce(p.status,'PENDING') as status, p.effective_date::text as date
+    from unicornio_family_links link
+    join unicornio_users f on f.id=link.family_user_id and f.role='FAMILY' and f.status='ACTIVE'
+    join unicornio_users s on s.id=link.student_user_id and s.role='STUDENT' and s.status='ACTIVE'
+    left join lateral (
+      select a.center_id from unicornio_center_assignments a
+      where a.user_id=s.id and a.role='STUDENT' and a.active_from<=now() and (a.active_until is null or a.active_until>now())
+      order by a.is_primary desc, a.created_at, a.id limit 1
+    ) assigned on true
+    left join unicornio_centers center on center.id=assigned.center_id and center.status='ACTIVE'
+    left join unicornio_external_permissions p on p.student_id=s.public_id::text and p.center_id=center.public_id::text
+    where f.public_id=$1 and s.public_id::text=$2 and link.active_from<=now() and (link.active_until is null or link.active_until>now())`,
+  [actor.id,studentId]);
+  if (!permission) throw unavailable();
+  return permission;
 }
 
 function updatePermission(actor,input) {
@@ -177,4 +209,4 @@ function importCsv(actor,input,confirm) {
     return preview;
   },{write:confirm,importRows:rows,groupId:input.groupId});
 }
-module.exports = { options, roster, permissionHistory, updatePermission, importCsv };
+module.exports = { options, roster, familyEvaluationPermission, permissionHistory, updatePermission, importCsv };

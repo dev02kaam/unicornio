@@ -4,6 +4,15 @@ from uuid import uuid4
 from territory import login, origin
 
 
+def record_permission(page, group_id, student_id, status, date):
+    roster = page.request.get(origin + "/api/enrollment/groups/" + group_id).json()["data"]
+    row = next(student for student in roster if student["id"] == student_id)
+    page.evaluate("""async input => apiRequest('/enrollment/permission', {
+      method:'PUT', body:JSON.stringify(input)
+    })""", {"groupId":group_id, "studentId":student_id, "status":status, "date":date,
+            "evidence":"Referencia interna " + status, "revision":row["revision"]})
+
+
 def run(browser):
     admin = login(browser, "admin@unicornio.local")
     family = login(browser, "familia@unicornio.local")
@@ -59,11 +68,33 @@ def run(browser):
     sibling_link.click()
     expect(family.locator("#family-child")).to_have_value("12")
     expect(family.locator("#child-id")).to_have_text("12")
-    family.get_by_role("link", name="Gestionar consentimientos").click()
-    expect(family.locator("#consent-child")).to_have_value("12")
-    expect(family.locator(".consent-card")).to_have_count(0)
-    family.locator("#consent-child").select_option("3")
+    expect(family.locator("#evaluation-permission-status")).to_have_text("Pendiente de verificar")
+    expect(family.locator("#child-consents-panel")).to_be_hidden()
+    professional = login(browser, "profesional@unicornio.local")
+    professional.goto(origin + "/altas.html")
+    record_permission(admin, "group-3", "12", "ACCEPTED", "2025-01-15")
+    record_permission(professional, "group-1", "3", "ACCEPTED", "2025-01-15")
+    for guardian in [family, new_family]:
+        guardian.goto(origin + "/child.html?alumno=3")
+        expect(guardian.locator("#evaluation-permission-status")).to_have_text("Autorizado")
+        expect(guardian.locator("#evaluation-permission-center")).to_have_text("Colegio Unicornio Centro")
+        expect(guardian.locator("#evaluation-permission-detail")).to_contain_text("15 ene 2025")
+    record_permission(professional, "group-1", "3", "REVOKED", "2025-02-01")
+    for guardian in [family, new_family]:
+        guardian.reload()
+        expect(guardian.locator("#evaluation-permission-status")).to_have_text("Revocado")
+        expect(guardian.locator("#evaluation-permission-detail")).to_contain_text("1 feb 2025")
+        expect(guardian.locator("#evaluation-permission-contact")).to_be_visible()
+        expect(guardian.locator("#evaluation-permission")).not_to_contain_text("Referencia interna")
+        guardian.locator("#family-child").select_option("12")
+        expect(guardian.locator("#evaluation-permission-status")).to_have_text("Autorizado")
+        expect(guardian.locator("#evaluation-permission-center")).to_have_text("IES Unicornio Norte")
+    family.locator("#family-child").select_option("3")
+    family.get_by_role("link", name="Ver solicitudes anteriores").click()
+    expect(family.locator("#consent-child")).to_have_value("3")
     expect(family.locator(".consent-card").first).to_be_visible()
+    family.locator("#consent-child").select_option("12")
+    expect(family.locator(".consent-card")).to_have_count(0)
 
     edit.click()
     expect(sibling).to_be_checked()
@@ -72,14 +103,13 @@ def run(browser):
     expect(admin.locator("#user-form-modal")).to_be_hidden()
     family.goto(origin + "/child.html?alumno=3")
     expect(family.locator("#child-status-banner")).to_contain_text("ya no está disponible")
+    expect(family.locator("#evaluation-permission")).to_be_hidden()
     family.locator("#family-child").select_option("12")
     expect(family.locator("#child-id")).to_have_text("12")
     family.goto(origin + "/dashboard.html")
     expect(family.locator('a[href="/child.html?alumno=12"]')).to_be_visible()
     expect(family.locator('a[href="/child.html?alumno=3"]')).to_have_count(0)
 
-    professional = login(browser, "profesional@unicornio.local")
-    professional.goto(origin + "/altas.html")
     professional.locator("#manual summary").click()
     manual = professional.locator("#manual-form")
     reference = "parentesco-" + uuid4().hex[:8]
@@ -102,9 +132,21 @@ def run(browser):
         children = page.request.get(origin + "/api/auth/me").json()["data"]["user"]["context"]["children"]
         assert any(c["linkedStudent"]["name"] == "Alumna de prueba" and c["relationship"] == label for c in children)
 
+    admin.goto(origin + "/territorio.html?alumno=3")
+    admin.locator("#destination-center").select_option("center-2")
+    admin.locator("#destination-group").select_option("group-3")
+    admin.get_by_role("button", name="Registrar traslado").click()
+    expect(admin.locator("#territory-status")).to_have_text("Traslado registrado.")
+    new_family.goto(origin + "/child.html?alumno=3")
+    expect(new_family.locator("#evaluation-permission-status")).to_have_text("Pendiente de verificar")
+    expect(new_family.locator("#evaluation-permission-center")).to_have_text("IES Unicornio Norte")
+    new_family.route("**/students/3/evaluation-permission", lambda route: route.fulfill(status=503, json={}))
+    new_family.reload()
+    expect(new_family.locator("#evaluation-permission-status")).to_have_text("Consulta no disponible")
+
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         with playwright.chromium.launch(channel="chrome", headless=True) as chrome:
             run(chrome)
-    print("Parentesco por hijo, dos familiares por alumno, alta profesional y retirada individual verificados.")
+    print("Verificados dos tutores, permisos por hijo, revocación, retirada del vínculo y traslado de centro.")
