@@ -4,6 +4,8 @@ const { compileProcess } = require('../server/services/evaluation-design.service
 const { evaluateQuestionnaire } = require('../server/services/questionnaire-scoring.service');
 const { evaluateQuestionnaireSubmission } = require('../server/services/questionnaire-scoring.service');
 const generalGroups = require('../server/data/questionnaires/general-questions.json');
+const { questionnaireVersions } = require('../server/data/questionnaires/catalog');
+const { specificAudio, specificAudioSource, conditionalRows } = require('../server/data/questionnaires/specific');
 const { readdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createHash } = require('node:crypto');
@@ -82,4 +84,43 @@ test('una respuesta general conserva sus voces y se puede omitir sin alterar la 
   const contextual = evaluateQuestionnaireSubmission(compileProcess([general]), [{ questionNumber: 1, value: 'YES' }]);
   assert.equal(contextual.totalScore, null);
   assert.equal(contextual.answers[0].points, null);
+});
+
+test('las 320 preguntas específicas conservan la numeración, las dos voces de su etapa y sus MP3', () => {
+  const directory = join(__dirname, '../server/data/questionnaires/specific-audio');
+  const files = [];
+  function verify(code, voices, expected) {
+    assert.deepEqual(Object.keys(voices).sort(), expected, code);
+    for (const [voice, digest] of Object.entries(voices)) {
+      const name = code + '_' + voice.toUpperCase() + '.mp3';
+      files.push(name);
+      // The codes and voices are checked against the delivery below.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
+      const bytes = readFileSync(join(directory, name));
+      assert.equal(bytes.toString('ascii', 0, 3), 'ID3', name);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), digest, name);
+    }
+  }
+  const codes = ['DEP', 'ANS', 'IRA', 'DIS', 'AUT', 'SUI', 'ACO'];
+  for (const [index, version] of questionnaireVersions.entries()) {
+    const stage = index % 2 === 0 ? 'PRI' : 'SEC';
+    const family = codes[Math.floor(index / 2)];
+    for (const { number, text } of version.questions) {
+      const { code, voices } = specificAudio(version.id, { number, text });
+      assert.equal(code, ['ESP', stage, family, String(number).padStart(3, '0')].join('_'));
+      verify(code, voices, stage === 'PRI' ? ['luna', 'nico'] : ['orion', 'sol']);
+      for (const id of Object.values(voices)) {
+        assert.deepEqual(specificAudioSource(id), { definitionId: version.id, number, text });
+      }
+      assert.equal(specificAudio(version.id, { number, text: 'Otra redacción' }), null);
+    }
+  }
+  assert.equal(files.length, 640);
+  assert.deepEqual(conditionalRows.map((q) => q.id), ['ESP_PRI_ACO_COND_VICT_001', 'ESP_PRI_ACO_COND_VICT_002']);
+  for (const row of conditionalRows) {
+    verify(row.id, row.content.voices, ['nico']);
+    assert.equal(specificAudioSource(row.audioId), undefined);
+    assert.throws(() => compileProcess([row.content]), /condicionales/);
+  }
+  assert.deepEqual(readdirSync(directory).sort(), files.sort());
 });

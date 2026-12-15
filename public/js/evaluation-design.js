@@ -35,10 +35,15 @@ function pinned(ref) { return bank.get(ref.id)?.find((q) => q.revision === ref.r
 function searchKey(value) {
   return value.toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').trim();
 }
-function matches(q, query) { return searchKey(q.category + ' ' + q.text + ' ' + q.id).includes(searchKey(query)); }
+function matches(q, query) { return searchKey([q.category, q.text, q.id, q.code].join(' ')).includes(searchKey(query)); }
+function audioLabel(q) {
+  if (q.audioPreviewOnly) return 'Solo vista previa';
+  if (!q.voices) return q.audioId ? 'Con audio' : 'Sin audio';
+  const count = Object.keys(q.voices).length;
+  return count === 1 ? '1 voz' : count + ' voces';
+}
 function metadata(q) {
-  const audio = q.voices ? '2 voces' : q.audioId && 'Con audio';
-  return [q.category, stageNames[q.stage], q.ageMin + '–' + q.ageMax + ' años', 'v' + q.revision, audio].filter(Boolean).join(' · ');
+  return [q.category, stageNames[q.stage], q.ageMin + '–' + q.ageMax + ' años', 'v' + q.revision, audioLabel(q)].join(' · ');
 }
 function questionCopy(q, prefix = '') {
   const copy = el('div');
@@ -129,9 +134,9 @@ function tableRow(title, values, action, summary = values.join(' · ')) {
 function renderBank() {
   const filtered = latest().filter((q) => passesFilters(q, 'bank'));
   tablePage('bank', filtered, 'Preguntas', 'No hay preguntas que coincidan con los filtros.', (q) => {
-    const audio = q.voices ? Object.keys(q.voices).length + ' voces' : q.audioId ? 'Con audio' : 'Sin audio';
-    const row = tableRow(q.text, [q.category, stageNames[q.stage], q.ageMin + '–' + q.ageMax + ' años', audio, 'v' + q.revision],
-      button('Editar', () => openQuestion(q)));
+    const conditional = q.kind === 'CONDITIONAL';
+    const row = tableRow(q.text, [q.category, stageNames[q.stage], q.ageMin + '–' + q.ageMax + ' años', audioLabel(q), 'v' + q.revision],
+      button(conditional ? 'Consultar' : 'Editar', () => openQuestion(q, conditional)));
     row.dataset.questionId = q.id;
     return row;
   });
@@ -192,6 +197,11 @@ function updateAudioPreview() {
   const file = byId('audio-file').files[0];
   if (file && file.size <= 4194304) previewUrl = URL.createObjectURL(file);
   byId('voice-preview-field').hidden = !editing?.voices || Boolean(file) || byId('remove-audio').checked;
+  const note = byId('recording-note');
+  note.hidden = !editing?.code || byId('voice-preview-field').hidden;
+  note.textContent = editing?.audioPreviewOnly
+    ? 'Las voces originales preguntan por la seguridad actual. En un proceso de dos meses se mostrará el texto sin estas grabaciones.'
+    : 'La grabación lee la frase original. El periodo de dos meses aparece por escrito en el proceso.';
   const audioId = editing?.voices?.[byId('voice-preview').value] || editing?.audioId;
   const saved = audioId && !byId('remove-audio').checked ? api + '/audio/' + audioId : '';
   const src = previewUrl || (saved ? '/api' + saved : '');
@@ -204,9 +214,14 @@ function fillQuestion(q) {
   editing = q;
   const historical = q && bank.get(q.id)[0].revision !== q.revision;
   const locked = Boolean(inspecting || historical);
+  const conditional = q?.kind === 'CONDITIONAL';
   byId('editor-title').textContent = q ? (locked ? 'Consultar pregunta' : 'Editar pregunta') : 'Nueva pregunta';
   byId('question-fields').disabled = locked;
   byId('option-fields').disabled = locked;
+  byId('option-fields').hidden = conditional;
+  byId('question-fields').hidden = conditional;
+  byId('question-summary').hidden = !conditional;
+  byId('question-summary').textContent = conditional ? q.text : '';
   byId('save-question').hidden = locked;
   byId('save-question').textContent = q ? 'Guardar nueva versión' : 'Guardar pregunta';
   byId('question-text').value = q?.text || 'Durante los dos últimos meses, ';
@@ -223,12 +238,13 @@ function fillQuestion(q) {
   byId('voice-preview').replaceChildren(...Object.entries(names)
     .filter(([id]) => q?.voices?.[id]).map(([id, name]) => new Option(name, id)));
   byId('question-status').textContent = historical ? 'Versión histórica de solo lectura.' : '';
+  if (conditional) byId('question-status').textContent = 'Seguimiento por victimización en Primaria. Solo para consulta, sin puntuación ni asignación a procesos.';
   questionDirty = false;
   updateAudioPreview();
 }
 function openQuestion(q = null, readOnly = false) {
   inspecting = readOnly;
-  byId('version-field').hidden = !q;
+  byId('version-field').hidden = !q || q.kind === 'CONDITIONAL';
   if (q) {
     byId('question-version').replaceChildren(...bank.get(q.id).map((v) => new Option('Versión ' + v.revision, v.revision)));
     byId('question-version').value = q.revision;
@@ -308,7 +324,7 @@ function renderPicker() {
   const picker = byId('picker');
   const previous = picker.value;
   const used = new Set(selection.map((ref) => ref.id));
-  const choices = latest().filter((q) => !used.has(q.id) && passesFilters(q, 'picker'));
+  const choices = latest().filter((q) => q.kind !== 'CONDITIONAL' && !used.has(q.id) && passesFilters(q, 'picker'));
   const options = choices.map((q) => {
     const disabled = !canAddStage(q.stage, lock);
     const option = new Option((disabled ? 'Bloqueada · ' : '') + q.text + ' · ' + metadata(q), q.id);

@@ -133,10 +133,20 @@ async function main() {
       await call('12', 'post', `/questionnaire-participants/${participant.id}/attempts`, {}, 404);
       const started = await call(student, 'post', `/questionnaire-participants/${participant.id}/attempts`, {}, 201);
       const attemptId = started.attempt.id;
+      const { voices } = started.definition.questions[0];
+      assert.deepEqual(Object.keys(voices).sort(), ['orion', 'sol']);
+      assert.deepEqual(voices, selected.questions[0].voices);
+      for (const id of Object.values(voices)) {
+        await request(app).get('/api/evaluation-design/audio/' + id).set('X-Test-Actor', student)
+          .set('Range', 'bytes=0-31').expect(206).expect('Content-Length', '32');
+      }
+      const other = catalog.definitions.find((d) => d.familyKey === 'depressive-mood' && d.ageMax === 12);
+      await call(student, 'get', '/evaluation-design/audio/' + other.questions[0].voices.luna, undefined, 404);
       await call(student, 'put', `/questionnaire-attempts/${attemptId}/answers`, { questionNumber: 1, value: 'NEVER' });
       const resumed = await call(student, 'post', `/questionnaire-participants/${participant.id}/attempts`, {}, 201);
       assert.equal(resumed.answers.length, 1);
       await call(student, 'post', `/questionnaire-attempts/${attemptId}/submit`, {});
+      await call(student, 'get', '/evaluation-design/audio/' + voices.sol, undefined, 404);
       assert.deepEqual(Object.keys(participant.student), ['id']);
       assert.equal(await visibleAnswerCount(professional, attemptId), 0);
       await call(professional, 'get', `/questionnaire-campaigns/${campaignId}/results/${identities.get(student).public_id}`, undefined, 404);
@@ -198,9 +208,43 @@ async function main() {
     await call('6', 'put', categoryPath + '/' + category.id, { archived: false });
     const general = workspace.questions.find((q) => q.id === 'GEN_SEC_CTX_001');
     assert.equal(workspace.questions.filter((q) => q.kind === 'GENERAL').length, 70);
+    const specific = workspace.questions.filter((q) => q.code);
+    assert.equal(specific.length, 320);
+    const recorded = specific.find((q) => q.code === 'ESP_PRI_DEP_001');
+    const previous = workspace.questions.find((q) => q.id === recorded.id && q.revision === 2);
+    assert.equal(recorded.revision, 3);
+    assert.equal(recorded.text, previous.text);
+    assert.deepEqual(recorded.options, previous.options);
+    assert.equal(previous.audioId, null);
+    const conditional = workspace.questions.filter((q) => q.kind === 'CONDITIONAL');
+    assert.equal(conditional.length, 2);
+    await request(app).get('/api' + designer + '/audio/' + conditional[0].voices.nico)
+      .set('X-Test-Actor', '6').set('Range', 'bytes=0-31').expect(206);
+    await call('6', 'put', designer + '/questions/' + conditional[0].id, { ...questionBody, revision: 1 }, 400);
+    const edit = { ...questionBody, revision: 3, audio: 'keep', stage: recorded.stage, categoryId: recorded.categoryId };
+    await call('6', 'put', designer + '/questions/' + recorded.id, edit, 400);
+    const edited = await call('6', 'put', designer + '/questions/' + recorded.id, { ...edit, text: recorded.text });
+    assert.deepEqual(edited.voices, recorded.voices);
+    await require('../server/services/evaluation-design.service').initializeQuestionBank();
+    const audioCount = await setup.query("select count(*)::int as n from unicornio_question_audio where id=encode(digest(content,'sha256'),'hex')");
+    assert.equal(audioCount.rows[0].n, 782);
     const draftBody = { revision: 0, title: 'Proceso trimestral', academicYearId: workspace.years[0].id,
       term: 1, items: [{ id: question.id, revision: 1 }, { id: general.id, revision: general.revision }] };
     const draft = await call('6', 'post', designer + '/processes', draftBody, 201);
+    await call('6', 'post', designer + '/processes', { ...draftBody, items: [{ id: conditional[0].id, revision: 1 }] }, 400);
+    const currentSafety = specific.filter((q) => q.audioPreviewOnly);
+    assert.deepEqual(currentSafety.map((q) => q.code).sort(), ['ESP_PRI_ACO_040','ESP_PRI_SUI_020','ESP_SEC_ACO_040','ESP_SEC_SUI_020']);
+    const items = [recorded, ...currentSafety.filter((q) => q.stage === 'PRIMARY')].map(({ id, revision }) => ({ id, revision }));
+    const voiced = await call('6', 'post', designer + '/processes', { ...draftBody, items }, 201);
+    await call('6', 'post', designer + '/processes/' + voiced.id + '/publish', { revision: 1, approved: true });
+    const published = (await call('6', 'get', '/questionnaire-definitions')).definitions.find((d) => d.id === 'process-' + voiced.id);
+    assert.deepEqual(published.questions[0].voices, recorded.voices);
+    assert.equal(published.questions[0].required, true);
+    for (const q of published.questions.slice(1)) {
+      assert.equal(q.audioId, null);
+      assert.equal(q.voices, undefined);
+      assert.equal(q.required, true);
+    }
     const processPath = designer + '/processes/' + draft.id;
     const primaryRef = { id: 'GEN_PRI_CTX_001', revision: 1 };
     const secondaryRef = { id: 'GEN_SEC_HAB_001', revision: 1 };

@@ -105,7 +105,7 @@ def run(browser):
     expect(family.locator(".consent-card").first).to_be_visible()
     family.goto(origin + "/child.html?alumno=12")
     family.locator("#family-child").select_option("3")
-    family.get_by_role("link", name="Ver solicitudes anteriores").click()
+    family.get_by_role("link", name="Ver solicitudes", exact=True).click()
     expect(family.locator("#consent-child")).to_have_value("3")
     expect(family.locator(".consent-card").first).to_be_visible()
     family.locator("#consent-child").select_option("12")

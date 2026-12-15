@@ -4,6 +4,7 @@ const { AppError } = require('../utils/errors');
 const { questionnaireVersions, getQuestionnaireFamily } = require('../data/questionnaires/catalog');
 const { matchesSentinelRule } = require('./questionnaire-scoring.service');
 const { loadGeneralBankRows } = require('../data/questionnaires/general');
+const { loadSpecificAudio, specificAudio, conditionalRows, specificAudioSource } = require('../data/questionnaires/specific');
 const { getUserGroupAssignments } = require('../utils/organization.helpers');
 
 const temporalPrefix = 'Durante los dos últimos meses';
@@ -14,7 +15,10 @@ function stageFromAges(min, max) {
   return min >= 13 ? 'SECONDARY' : 'BOTH';
 }
 
-function checkStages(questions) {
+function checkProcessItems(questions) {
+  if (questions.some((q) => q.kind === 'CONDITIONAL')) {
+    throw new AppError('Las preguntas condicionales solo están disponibles para consulta.', 400);
+  }
   const stages = new Set(questions.map((q) => q.stage));
   if (stages.has('PRIMARY') && stages.has('SECONDARY')) {
     throw new AppError('El proceso mezcla Primaria y Secundaria. Retira las preguntas de una de las dos etapas.', 400);
@@ -41,13 +45,22 @@ function catalogBankRows() {
     };
     const stem = question.text.replace(/^(?:Últimamente|Ahora mismo)\s+/iu, '');
     const text = temporalPrefix + ', ' + stem[0].toLocaleLowerCase('es') + stem.slice(1);
-    return [{ id, revision: 1, content }, { id, revision: 2, content: { ...content, text } }];
+    const adapted = { ...content, text };
+    const { code, voices } = specificAudio(definition.id, question);
+    // Keep present-time safety recordings out of the two-month adaptation.
+    const audioPreviewOnly = /^(?:Ahora mismo|En este momento)\s/iu.test(question.text);
+    return [
+      { id, revision: 1, content },
+      { id, revision: 2, content: adapted },
+      { id, revision: 3, audioId: Object.values(voices)[0], content: { ...adapted, code, voices, audioPreviewOnly } },
+    ];
   }));
 }
 
 async function initializeQuestionBank() {
   await database.transaction(async (client) => {
-    const rows = [...catalogBankRows(), ...await loadGeneralBankRows(client)];
+    await loadSpecificAudio(client);
+    const rows = [...catalogBankRows(), ...conditionalRows, ...await loadGeneralBankRows(client)];
     const names = [...new Set(rows.map((q) => q.content.category))];
     await client.query(`insert into unicornio_question_categories (name) select unnest($1::text[])
       on conflict (name_key) do nothing`, [names]);
@@ -123,14 +136,20 @@ async function saveQuestion(id, data) {
       const current = (await client.query(`select revision, audio_id, content, category_id from unicornio_bank_question_versions
         where id = $1 order by revision desc limit 1`, [id])).rows[0];
       if (!current || current.revision !== revision) throw conflict();
+      if (current.content.kind === 'CONDITIONAL') throw new AppError('Pregunta condicional de solo lectura.', 400);
       previous = current;
       if (current.content.kind === 'GENERAL') content.kind = 'GENERAL';
       if (audio === 'keep') {
-        if (content.kind === 'GENERAL' && current.audio_id && current.content.text !== content.text) {
+        if ((content.kind === 'GENERAL' || current.content.voices) && current.audio_id && current.content.text !== content.text) {
           throw new AppError('Al cambiar el enunciado, sustituye o retira la grabación de la versión anterior.', 400);
+        }
+        if (current.content.voices && content.stage && content.stage !== current.content.stage) {
+          throw new AppError('Al cambiar la etapa, sustituye o retira las voces de la etapa anterior.', 400);
         }
         audioId = current.audio_id;
         if (current.content.voices) content.voices = current.content.voices;
+        if (current.content.code) content.code = current.content.code;
+        if (current.content.audioPreviewOnly) content.audioPreviewOnly = true;
       }
     }
     // Older clients submit a category name and have no explicit stage field.
@@ -172,7 +191,7 @@ async function saveProcess(id, data, actor) {
     const year = (await client.query(`select id from unicornio_academic_years
       where $1 in (legacy_id, public_id::text)`, [data.academicYearId])).rows[0];
     if (!year) throw new AppError('Curso académico desconocido.', 400);
-    checkStages(await resolveItems(client, data.items));
+    checkProcessItems(await resolveItems(client, data.items));
     const params = [data.title, year.id, data.term, JSON.stringify(data.items), actor];
     const result = id
       ? await client.query(`update unicornio_evaluation_processes set title=$1, academic_year_id=$2, term=$3,
@@ -188,7 +207,7 @@ async function saveProcess(id, data, actor) {
 
 function compileProcess(items) {
   if (!items.length) throw new AppError('Añade al menos una pregunta antes de publicar.', 400);
-  checkStages(items);
+  checkProcessItems(items);
   const ageMin = Math.max(...items.map((q) => q.ageMin));
   const ageMax = Math.min(...items.map((q) => q.ageMax));
   if (ageMin > ageMax) throw new AppError('Las preguntas deben compartir una franja de edad.', 400);
@@ -203,8 +222,8 @@ function compileProcess(items) {
       return option;
     });
     return { number, type: 'LIKERT_SINGLE', required: item.kind !== 'GENERAL', bankId: item.id, revision: item.revision,
-      ...(item.voices ? { voices: item.voices } : {}),
-      stage: item.stage, category: item.category, text: item.text, audioId: item.audioId, options };
+      ...(item.voices && !item.audioPreviewOnly ? { voices: item.voices } : {}),
+      stage: item.stage, category: item.category, text: item.text, audioId: item.audioPreviewOnly ? null : item.audioId, options };
   });
   return { ageMin, ageMax, questions, scoringRules: { descriptiveOnly: true, bands: [], sentinelRules } };
 }
@@ -235,15 +254,19 @@ async function readAudio(id, user, participantIds = null) {
   let allowed = '';
   const params = [id];
   if (user.role === 'STUDENT') {
+    const source = specificAudioSource(id);
     params.push(user.id, getUserGroupAssignments(user.id).map((a) => a.groupId));
+    // Legacy catalog versions have no embedded audio IDs. Match the exact recorded question.
+    params.push(source?.definitionId ?? null, source ? JSON.stringify([{ number: source.number, text: source.text }]) : null);
     if (participantIds) params.push(participantIds);
     allowed = ` and exists (select 1 from unicornio_questionnaire_participants p
       join unicornio_questionnaire_campaigns c on c.id=p.campaign_id
       join unicornio_questionnaire_versions v on v.id=p.questionnaire_version_id
       where p.student_id=$2 and c.group_id=any($3::text[]) and p.status='IN_PROGRESS' and c.status='LIVE'
-        ${participantIds ? 'and p.id=any($4::text[])' : ''}
+        ${participantIds ? 'and p.id=any($6::text[])' : ''}
         and (c.live_expires_at is null or c.live_expires_at>now())
-        and (v.questions @> jsonb_build_array(jsonb_build_object('audioId', a.id))
+        and ((v.status='EXPERIMENTAL' and v.id=$4 and v.questions @> $5::jsonb)
+          or v.questions @> jsonb_build_array(jsonb_build_object('audioId', a.id))
           or exists (select 1 from jsonb_array_elements(v.questions) q
             cross join lateral jsonb_each_text(q->'voices') voice where voice.value=a.id)))`;
   }

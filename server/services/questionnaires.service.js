@@ -4,6 +4,7 @@ const { env } = require('../config/env');
 const { AppError } = require('../utils/errors');
 const { familyStudentIds } = require('../models/user.model');
 const { initializeQuestionBank } = require('./evaluation-design.service');
+const { specificAudio } = require('../data/questionnaires/specific');
 const {
   findGroupById,
   getGroupUsers,
@@ -221,7 +222,11 @@ function publicDefinition(definition) {
   const visibleOptions = (options) => options.map(({ value, label }) => ({ value, label }));
   const { scoringRules: _rules, ...visible } = definition;
   return { ...visible, responseScale: visibleOptions(definition.responseScale),
-    questions: definition.questions.map((q) => q.options ? { ...q, options: visibleOptions(q.options) } : q) };
+    questions: definition.questions.map((q) => {
+      if (q.options) return { ...q, options: visibleOptions(q.options) };
+      const audio = definition.status === 'EXPERIMENTAL' && specificAudio(definition.id, q);
+      return audio ? { ...q, voices: audio.voices } : q;
+    }) };
 }
 
 function mapCampaignRow(row) {

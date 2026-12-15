@@ -91,6 +91,7 @@
     <form id="question-form">
       <div class="design-row"><h2 id="editor-title">Nueva pregunta</h2><button class="button secondary" id="close-question" type="button">Cerrar</button></div>
       <label id="version-field">Versión de la pregunta<select id="question-version"></select></label>
+      <h3 id="question-summary" hidden></h3>
       <fieldset id="question-fields">
         <label>Enunciado<textarea id="question-text" rows="3" maxlength="800" required></textarea></label>
         <div class="design-fields">
@@ -107,6 +108,7 @@
         <label class="inline-check" id="remove-audio-field"><input type="checkbox" id="remove-audio"> Retirar el audio en esta versión</label>
       </fieldset>
       <label id="voice-preview-field" hidden>Voz para escuchar<select id="voice-preview"></select></label>
+      <p class="design-meta" id="recording-note" hidden></p>
       <audio controls preload="metadata" id="audio-preview" aria-label="Escuchar audio de la pregunta" hidden></audio>
       <fieldset id="option-fields">
         <h3>Opciones de respuesta</h3>

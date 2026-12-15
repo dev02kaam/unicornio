@@ -942,29 +942,57 @@ function renderDashboardWorkspace({ badge, title, intro, metrics, priority, acti
   refreshAppIcons(relationshipPanelBody);
 }
 
-async function renderFamilyPermissions(children) {
-  const rows = await Promise.all(children.map(async ({ linkedStudent, center }) => {
-    let permission;
-    try {
-      permission = await readFamilyEvaluationPermission(linkedStudent.id);
-    } catch (error) {
-      if (error.status === 401 || error.status === 403) throw error;
-      if (error.status === 404) return '';
-      permission = { centerLabel: center?.name || '', label: 'Consulta no disponible', badgeClass: 'table-badge consent-badge--muted' };
-    }
+async function renderFamilyRequests() {
+  const notice = document.getElementById('family-requests');
+  try {
+    const { data } = await apiRequest('/consents');
+    const pending = data.consents.filter((c) => c.status === 'PENDING' && c.familyUserId === currentUser.id).length;
+    if (!pending) return;
+    notice.querySelector('span').textContent = pending === 1
+      ? 'Tienes una solicitud pendiente de respuesta.' : `Tienes ${pending} solicitudes pendientes de respuesta.`;
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) throw error;
+    notice.querySelector('span').textContent = 'No se han podido consultar las solicitudes pendientes.';
+  }
+  notice.hidden = false;
+}
 
-    return `<li><a href="/child.html?alumno=${encodeURIComponent(linkedStudent.id)}">
-      <span><strong>${escapeDashboardMarkup(linkedStudent.name)}</strong><small>${escapeDashboardMarkup(permission.centerLabel)}</small></span>
-      <span class="${permission.badgeClass}">${escapeDashboardMarkup(permission.label)}</span>
-    </a></li>`;
-  }));
-  const list = document.getElementById('family-permission-list');
-  list.innerHTML = rows.join('');
+function updateFamilyListVisibility(list) {
   const hasChildren = list.childElementCount > 0;
   list.hidden = !hasChildren;
   dashboardSubtitle.hidden = !hasChildren;
   document.getElementById('family-permissions-empty').hidden = hasChildren;
+}
+
+async function renderFamilyPermissions(children) {
+  const list = document.getElementById('family-permission-list');
+  list.innerHTML = children.map(({ linkedStudent, center }) => `<li>
+    <a href="/child.html?alumno=${encodeURIComponent(linkedStudent.id)}">
+      <span><strong>${escapeDashboardMarkup(linkedStudent.name)}</strong><small>${escapeDashboardMarkup(center?.name || '')}</small></span>
+      <span class="table-badge" role="status">Consultando…</span>
+    </a></li>`).join('');
+  updateFamilyListVisibility(list);
   document.getElementById('family-permissions').hidden = false;
+  window.UnicornioAppLoading?.markPageReady();
+  await Promise.all(children.map(async ({ linkedStudent }, index) => {
+    const row = list.children[index];
+    const badge = row.querySelector('.table-badge');
+    try {
+      const permission = await readFamilyEvaluationPermission(linkedStudent.id);
+      row.querySelector('small').textContent = permission.centerLabel;
+      badge.className = permission.badgeClass;
+      badge.textContent = permission.label;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+      if (error.status === 404) {
+        row.remove();
+        updateFamilyListVisibility(list);
+        return;
+      }
+      badge.classList.add('consent-badge--muted');
+      badge.textContent = 'Consulta no disponible';
+    }
+  }));
 }
 
 function getDashboardRelationshipContext(role, context) {
@@ -1452,7 +1480,7 @@ async function loadProfile() {
     if (role === 'FAMILY') {
       dashboardRoleLabel.textContent = roleLabels.FAMILY;
       dashboardSubtitle.textContent = 'Selecciona a tu hijo o hija para ver su ficha.';
-      await renderFamilyPermissions(context?.children || []);
+      await Promise.all([renderFamilyPermissions(context?.children || []), renderFamilyRequests()]);
       return;
     }
     const assignmentsResponse = await apiRequest(`/users/${currentUser.id}/assignments`);

@@ -37,6 +37,37 @@ def check_duration(player, duration):
     assert abs(observed - duration) < 0.03
 
 
+def check_recordings(page):
+    search = page.locator("#bank-search")
+    player = page.locator("#audio-preview")
+    sources = set()
+    for code, voices in [
+        ("ESP_PRI_DEP_001", ["luna", "nico"]),
+        ("ESP_SEC_ACO_040", ["orion", "sol"]),
+        ("ESP_PRI_ACO_COND_VICT_001", ["nico"]),
+        ("ESP_PRI_ACO_COND_VICT_002", ["nico"]),
+    ]:
+        search.fill(code)
+        page.locator("#bank-list button").click()
+        if "_COND_" in code:
+            expect(page.locator("#save-question")).to_be_hidden()
+            expect(page.locator("#option-fields")).to_be_hidden()
+            expect(page.locator("#question-summary")).to_be_visible()
+        else:
+            expect(page.locator("#question-version")).to_have_value("3")
+            expect(page.locator("#option-fields")).to_be_visible()
+        if code == "ESP_SEC_ACO_040":
+            expect(page.locator("#recording-note")).to_contain_text("seguridad actual")
+        for voice in voices:
+            page.locator("#voice-preview").select_option(voice)
+            player.evaluate("async audio => { await audio.play(); audio.pause(); }")
+            assert player.evaluate("audio => audio.duration > 0 && !audio.error")
+            sources.add(player.get_attribute("src"))
+        page.locator("#close-question").click()
+    assert len(sources) == 6
+    search.fill("")
+
+
 def check_stage_lock(page):
     picker = page.locator("#picker")
     add = page.locator("#add-question")
@@ -84,6 +115,7 @@ def run(browser):
     expect(page).to_have_url(origin + "/banco-de-preguntas.html")
     expect(page.get_by_role("table", name="Banco de preguntas")).to_be_visible()
     expect(page.locator("#bank-list tr")).to_have_count(10)
+    check_recordings(page)
     navigation.get_by_role("link", name="Campañas").click()
     navigation.get_by_role("link", name="Banco de preguntas").click()
     expect(navigation.get_by_role("link", name="Banco de preguntas")).to_have_attribute("aria-current", "page")
@@ -138,6 +170,8 @@ def run(browser):
     navigation.get_by_role("link", name="Procesos", exact=True).click()
     page.locator("#new-process").click()
     page.locator("#process-title").fill(process_name)
+    page.locator("#picker-search").fill("ESP_PRI_ACO_COND")
+    expect(page.locator("#add-question")).to_be_disabled()
     page.locator("#picker-search").fill("Participación escolar")
     page.locator("#picker").select_option(question_id)
     page.locator("#add-question").click()
@@ -196,6 +230,12 @@ def run(browser):
     assert student.request.get(audio_url).status == 404
     student.goto(origin + "/questionnaire.html", wait_until="networkidle")
     student.locator("[data-start-participant]").click()
+    expect(student.locator("#question-text")).to_contain_text("me cuesta disfrutar")
+    specific = next(q for q in request(page, "/evaluation-design/workspace")["questions"]
+                    if q.get("code") == "ESP_SEC_DEP_002")
+    assert student.locator("#question-companion-audio").get_attribute("src") in {
+        "/api/evaluation-design/audio/" + audio_id for audio_id in specific["voices"].values()
+    }
     student.locator("#answer-options input").first.check()
     student.locator("#next-question-button").click()
     expect(student.locator("#question-text")).to_have_text(prompt)

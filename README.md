@@ -80,6 +80,16 @@ En desarrollo local se mantiene `render-secret-file` con la ruta configurada en 
 
 `REAL_DATA_PILOT_ENABLED=true` exige OIDC con MFA y referencias de EIPD, revision externa, restauracion de backup, protocolo de incidentes y aprobacion clinica. Este control tecnico no sustituye la revision humana.
 
+## Audios del banco de preguntas
+
+El servidor carga las grabaciones en PostgreSQL al arrancar. Comprueba el SHA-256 de cada MP3 nuevo y omite los que ya existen. El despliegue incluye los archivos de `server/data/questionnaires/`. No hace falta ejecutar una migración adicional ni volver a cargar la demo.
+
+- **01 Generales** incluye 70 preguntas y 140 locuciones.
+- **02 Específicos** incluye 640 locuciones para las 320 preguntas de los siete cuestionarios. Busca por código en el banco, por ejemplo `ESP_PRI_DEP_001`. La revisión 3 incorpora las dos voces de la etapa si esa revisión sigue libre. Las versiones personalizadas, los borradores y los procesos publicados conservan sus referencias. En un borrador se puede elegir «Usar v3».
+- **03 Condicionales** incluye solo `ESP_PRI_ACO_COND_VICT_001` y `ESP_PRI_ACO_COND_VICT_002`, ambas de Nico. Se pueden consultar y escuchar en el banco. Son preguntas de seguimiento y quedan fuera de los procesos puntuables.
+
+Las grabaciones específicas leen la frase del cuestionario original. En los procesos, la referencia a los dos últimos meses aparece en pantalla. Las preguntas `SUI_020` y `ACO_040` de ambas etapas hablan de seguridad en el momento actual. Sus voces se reproducen en el cuestionario original y en la vista previa. El proceso adaptado conserva el texto y las opciones sin reproducir esas grabaciones.
+
 ## Identidad y API
 
 ### Acceso adulto sin proveedor externo
