@@ -85,19 +85,41 @@ function normalizeRows(rows) {
     .map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value])));
 }
 
-async function loadDashboardReadCollections(currentUser, executor = database) {
+function firstActiveAssignments(assignments) {
+  const byUser = new Map();
+  for (const assignment of assignments) {
+    if (assignment.isActive && !byUser.has(assignment.userId)) byUser.set(assignment.userId, assignment);
+  }
+  return byUser;
+}
+
+async function loadDashboardReadCollections(currentUser, executor = database, { sessionOnly = false } = {}) {
   const collections = {};
   // Use one transaction/connection, including the authenticated RLS identity.
   for (const [name, sql] of Object.entries(queries)) {
-    collections[name] = normalizeRows((await executor.query(sql)).rows);
+    const requests = name === 'consents' || name === 'legacyConsents';
+    if (sessionOnly && (['academicYears','legalTextVersions','consentAuditLogs'].includes(name)
+      || (requests && currentUser.role !== 'FAMILY'))) {
+      collections[name] = [];
+    } else if (sessionOnly && requests) {
+      collections[name] = (await executor.query(`select "studentId","familyUserId","centerId",status
+        from (${sql}) r where "familyUserId"=$1`,[currentUser.id])).rows;
+    } else {
+      collections[name] = normalizeRows((await executor.query(sql)).rows);
+    }
+  }
+  const centers = firstActiveAssignments(collections.userCenterAssignments);
+  const groups = firstActiveAssignments(collections.userGroupAssignments);
+  const families = new Map();
+  for (const link of collections.familyLinks) {
+    if (!families.has(link.familyUserId)) families.set(link.familyUserId, []);
+    families.get(link.familyUserId).push(link);
   }
   for (const user of collections.users) {
-    user.schoolId = collections.userCenterAssignments
-      .find((a) => a.userId === user.id && a.isActive)?.centerId || null;
-    user.groupId = collections.userGroupAssignments
-      .find((a) => a.userId === user.id && a.isActive)?.groupId || null;
+    user.schoolId = centers.get(user.id)?.centerId || null;
+    user.groupId = groups.get(user.id)?.groupId || null;
     if (user.role === 'FAMILY') {
-      const links = collections.familyLinks.filter((link) => link.familyUserId === user.id);
+      const links = families.get(user.id) || [];
       user.linkedStudentIds = links.map((link) => link.studentId);
       user.familyRelationships = links.filter((link) => storedRelationship(link.relationship))
         .map(({studentId,relationship}) => ({studentId,relationship}));
@@ -111,6 +133,9 @@ async function loadDashboardReadCollections(currentUser, executor = database) {
   database.runWithReadCollections(collections, () => {
     collections.consents = collections.consents.filter((consent) => canViewConsent(actor, consent));
   });
+  delete collections.familyLinks;
+  delete collections.legacyConsents;
+  if (sessionOnly) return collections;
   const consentIds = new Set(collections.consents.map((consent) => consent.id));
   collections.consentAuditLogs = collections.consentAuditLogs.filter((log) => consentIds.has(log.consentId));
   const revoked = new Map(collections.consents.filter((c) => c.relationalRevision && c.status === 'REVOKED').map((c) => [c.id, c]));
@@ -120,8 +145,6 @@ async function loadDashboardReadCollections(currentUser, executor = database) {
       consent.revocationReason = log.metadata?.reason || null;
     }
   }
-  delete collections.familyLinks;
-  delete collections.legacyConsents;
   return collections;
 }
 

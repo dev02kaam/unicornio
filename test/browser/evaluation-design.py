@@ -49,15 +49,23 @@ def check_recordings(page):
     ]:
         search.fill(code)
         page.locator("#bank-list button").click()
+        expect(page.locator("#question-code")).to_have_text(code)
         if "_COND_" in code:
             expect(page.locator("#save-question")).to_be_hidden()
             expect(page.locator("#option-fields")).to_be_hidden()
             expect(page.locator("#question-summary")).to_be_visible()
         else:
-            expect(page.locator("#question-version")).to_have_value("3")
+            expect(page.locator("#question-version")).to_have_value("4" if code == "ESP_SEC_ACO_040" else "3")
             expect(page.locator("#option-fields")).to_be_visible()
         if code == "ESP_SEC_ACO_040":
             expect(page.locator("#recording-note")).to_contain_text("seguridad actual")
+            assert ", en este momento " not in page.locator("#question-text").input_value()
+            page.locator("#question-version").select_option("2")
+            expect(page.locator("#question-code")).to_have_text(code)
+            expect(page.locator("#save-question")).to_be_hidden()
+            expect(player).to_be_hidden()
+            assert ", en este momento " in page.locator("#question-text").input_value()
+            page.locator("#question-version").select_option("4")
         for voice in voices:
             page.locator("#voice-preview").select_option(voice)
             player.evaluate("async audio => { await audio.play(); audio.pause(); }")
@@ -213,6 +221,16 @@ def run(browser):
     page.locator("#remove-audio").check()
     page.locator("#save-question").click()
     expect(page.locator("#design-status")).to_contain_text("versión 2")
+
+    with page.expect_response(lambda r: r.url.endswith("/questionnaire-definitions?view=summary")) as summary:
+        navigation.get_by_role("link", name="Campañas").click()
+    assert all("questions" not in d for d in summary.value.json()["data"]["definitions"])
+    page.locator("#new-campaign-button").click()
+    page.locator("#campaign-group-select").select_option("group-1")
+    expect(page.locator(f'input[name="questionnaireVersionId"][value="{published_id}"]')).to_have_count(1)
+    page.keyboard.press("Escape")
+    navigation.get_by_role("link", name="Banco de preguntas").click()
+    expect(page.locator("#bank-list tr")).to_have_count(10)
 
     campaign = request(page, "/questionnaire-campaigns", "POST", {
         "groupId": "group-1", "questionnaireVersionIds": [published_id], "title": process_name,

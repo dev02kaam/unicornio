@@ -12,7 +12,7 @@ const { groupsRouter } = require('./routes/groups.routes');
 const { assignmentsRouter } = require('./routes/assignments.routes');
 const { consentsRouter } = require('./routes/consents.routes');
 const { deletionImpactRouter } = require('./routes/deletion-impact.routes');
-const { questionnairesRouter } = require('./routes/questionnaires.routes');
+const { questionnairesRouter, questionnaireCatalogRouter } = require('./routes/questionnaires.routes');
 const { staffTabletsRouter, classroomRouter } = require('./routes/classroom-tablets.routes');
 const { notFoundMiddleware, errorMiddleware } = require('./middlewares/error.middleware');
 const { invitationsRouter } = require('./routes/invitations.routes');
@@ -100,6 +100,7 @@ function createApp({ config = env, sessionStore, readinessCheck } = {}) {
   app.use('/api/aula', classroomRouter);
   app.use('/api/centers', centersRouter);
   app.use('/api/groups', groupsRouter);
+  app.use('/api', questionnaireCatalogRouter);
   app.use('/api', assignmentsRouter);
   app.use('/api', consentsRouter);
   app.use('/api', deletionImpactRouter);

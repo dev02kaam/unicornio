@@ -26,7 +26,7 @@
           <button class="button secondary" id="manage-categories">Gestionar categorías</button>
           <button class="button primary" id="new-question">Nueva pregunta</button></div></div>
         <div class="design-fields">
-          <label>Buscar pregunta<input type="search" id="bank-search" placeholder="Palabras del enunciado"></label>
+          <label>Buscar pregunta<input type="search" id="bank-search" placeholder="Enunciado, código o categoría"></label>
           <label>Categoría<select id="bank-category"></select></label>
           <label>Etapa<select id="bank-stage"></select></label>
         </div>
@@ -67,7 +67,7 @@
               <label>Trimestre<select id="process-term"><option value="1">Primer trimestre</option><option value="2">Segundo trimestre</option><option value="3">Tercer trimestre</option></select></label>
             </div>
             <div id="picker-fields" class="design-picker">
-              <label>Buscar en el banco<input type="search" id="picker-search" placeholder="Enunciado o categoría"></label>
+              <label>Buscar en el banco<input type="search" id="picker-search" placeholder="Enunciado, código o categoría"></label>
               <div class="design-fields">
                 <label>Categoría<select id="picker-category"></select></label>
                 <label>Etapa<select id="picker-stage"></select></label>
@@ -90,6 +90,7 @@
   <dialog id="question-dialog" class="design-dialog" aria-labelledby="editor-title">
     <form id="question-form">
       <div class="design-row"><h2 id="editor-title">Nueva pregunta</h2><button class="button secondary" id="close-question" type="button">Cerrar</button></div>
+      <p class="design-meta" id="question-code" hidden></p>
       <label id="version-field">Versión de la pregunta<select id="question-version"></select></label>
       <h3 id="question-summary" hidden></h3>
       <fieldset id="question-fields">

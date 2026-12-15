@@ -83,6 +83,12 @@ function findPrimaryCenterIdForUser(userId) {
   return primaryAssignment ? primaryAssignment.centerId : null;
 }
 
+function activeStudentCenter(student) {
+  if (!student?.isActive || student.role !== 'STUDENT') return null;
+  const center = findCenterById(findPrimaryCenterIdForUser(student.id) || student.schoolId);
+  return center?.isActive ? center : null;
+}
+
 function findPrimaryGroupIdForUser(userId) {
   const assignments = getUserGroupAssignments(userId);
   const primaryAssignment = assignments.find((assignment) => assignment.isPrimary) || assignments[0] || null;
@@ -264,12 +270,22 @@ function getDashboardContextForUser(user) {
   const role = String(user.role || '').toUpperCase();
 
   if (role === 'FAMILY') {
+    const summaries = new Map();
     const children = familyStudentIds(user).map(findUserById).filter((u) => u?.role === 'STUDENT' && u.isActive).map((child) => {
-      const centerId = findPrimaryCenterIdForUser(child.id) || child.schoolId;
+      const center = activeStudentCenter(child);
+      const requestSummary = { total:0, pending:0, accepted:0 };
+      summaries.set(child.id, { center, requestSummary });
       const groupId = findPrimaryGroupIdForUser(child.id) || child.groupId;
-      return { linkedStudent:buildUserSummary(child), relationship:relationshipFor(user,child.id), center:findCenterById(centerId), group:findGroupById(groupId),
+      return { linkedStudent:buildUserSummary(child), relationship:relationshipFor(user,child.id), center, requestSummary, group:findGroupById(groupId),
         teacher:groupId ? buildUserSummary(findPrimaryTeacherForGroup(groupId)) : null };
     });
+    for (const consent of getCollection('consents')) {
+      const child = summaries.get(consent.studentId);
+      if (!child || consent.familyUserId !== user.id) continue;
+      child.requestSummary.total++;
+      if (consent.status === 'PENDING' && child.center?.id === consent.centerId) child.requestSummary.pending++;
+      if (consent.status === 'ACCEPTED') child.requestSummary.accepted++;
+    }
     return { type:'FAMILY', children, linkedStudent:null, center:null, group:null, teacher:null, ...children[0] };
   }
 
@@ -301,6 +317,7 @@ module.exports = {
   findCenterById,
   findGroupById,
   findPrimaryCenterIdForUser,
+  activeStudentCenter,
   findPrimaryGroupIdForUser,
   findPrimaryTeacherForGroup,
   getUserCenterAssignments,

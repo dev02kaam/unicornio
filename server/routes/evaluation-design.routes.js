@@ -2,6 +2,7 @@ const express = require('express');
 const { z } = require('zod');
 const { requireRole } = require('../middlewares/role.middleware');
 const { validateRequest } = require('../middlewares/schema.middleware');
+const { questionnaireContextMiddleware } = require('../middlewares/questionnaire-context.middleware');
 const { ensureQuestionnairePilotAvailable } = require('../services/questionnaires.service');
 const design = require('../services/evaluation-design.service');
 const quarterly = require('../services/quarterly-reports.service');
@@ -21,7 +22,20 @@ function respond(action, status = 200) {
   };
 }
 router.use((_req, _res, next) => { ensureQuestionnairePilotAvailable(); next(); });
-router.get('/workspace', professional, respond((req) => design.workspace(req.user.id)));
+router.get('/audio/:id', requireRole(['PROFESSIONAL', 'STUDENT']),
+  validateRequest({ params: z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }) }),
+  async (req, res, next) => {
+    try {
+      return sendAudio(req, res, await design.readAudio(req.params.id, req.user));
+    } catch (error) { next(error); }
+  });
+router.get('/questions/:id', professional, validateRequest({ params: questionParams }),
+  respond((req) => design.questionHistory(req.params.id)));
+router.get('/workspace', professional,
+  validateRequest({ query: z.object({ view: z.enum(['bank', 'processes']).optional() }) }),
+  (req, res, next) => req.query.view ? next() : questionnaireContextMiddleware(req, res, next),
+  respond((req) => design.workspace(req.user.id, req.query.view)));
+router.use(questionnaireContextMiddleware);
 router.get('/reports/options', professional, respond((req) => quarterly.options(req.user.id)));
 router.get('/reports/quarterly', professional, validateRequest({ query: z.object({ year: z.uuid(),
   scope: z.string().min(1).max(255).default('all') }).strict() }),
@@ -44,11 +58,4 @@ router.put('/processes/:id', professional, validateRequest({ params: processPara
   respond((req) => design.saveProcess(req.params.id, req.body, req.user.id)));
 router.post('/processes/:id/publish', professional, validateRequest({ params: processParams, body: publishSchema }),
   respond((req) => design.publishProcess(req.params.id, req.body, req.user.id)));
-router.get('/audio/:id', requireRole(['PROFESSIONAL', 'STUDENT']),
-  validateRequest({ params: z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }) }),
-  async (req, res, next) => {
-    try {
-      return sendAudio(req, res, await design.readAudio(req.params.id, req.user));
-    } catch (error) { next(error); }
-  });
 module.exports = { evaluationDesignRouter: router };

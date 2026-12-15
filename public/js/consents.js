@@ -122,8 +122,12 @@ function isProfessionalRole() {
   return getCurrentRole() === 'PROFESSIONAL';
 }
 
+function pendingRequest(consent) {
+  return consent.status === 'PENDING' && !consent.previousCenter;
+}
+
 function renderSummary(consentList) {
-  const pending = consentList.filter((consent) => consent.status === 'PENDING').length;
+  const pending = consentList.filter(pendingRequest).length;
   const accepted = consentList.filter((consent) => consent.status === 'ACCEPTED').length;
   const other = consentList.length - pending - accepted;
 
@@ -136,7 +140,7 @@ function consentCardActions(consent) {
   const canActAsFamily = isFamilyRole() && consent.familyUserId === currentUser.id;
   const consentId = escapeConsentMarkup(consent.id);
 
-  if (!canActAsFamily) {
+  if (!canActAsFamily || consent.previousCenter) {
     return isProfessionalRole()
       ? '<span class="table-badge consent-badge--muted">Consulta profesional</span>'
       : '<span class="table-badge consent-badge--muted">Solo lectura</span>';
@@ -176,7 +180,7 @@ function renderConsent(consent) {
           <h3>${operationalView ? '' : getConsentDataWarning('consent', consent, 'Este consentimiento', consentReferences)}${escapeConsentMarkup(consent.student?.name || (consent.student?.id ? 'ID ' + consent.student.id : 'Estudiante eliminado'))}</h3>
           <p>${escapeConsentMarkup(consent.legalTextVersion?.title || 'Texto legal')}</p>
         </div>
-        <span class="${consentStatusClass[consent.status] || 'table-badge'}">${escapeConsentMarkup(consentStatusLabels[consent.status] || consent.status || 'Sin estado')}</span>
+        <span class="${consent.previousCenter ? 'table-badge consent-badge--muted' : consentStatusClass[consent.status] || 'table-badge'}">${consent.previousCenter ? 'Centro anterior' : escapeConsentMarkup(consentStatusLabels[consent.status] || consent.status || 'Sin estado')}</span>
       </div>
 
       <div class="consent-meta-grid">
@@ -206,7 +210,8 @@ function renderConsent(consent) {
 
       <p class="field-note">
         ${consent.campaignId ? 'Esta autorización corresponde únicamente a la campaña de evaluación indicada por el centro. ' : ''}
-        ${consent.status === 'PENDING' ? 'Consentimiento pendiente de respuesta familiar.' : ''}
+        ${pendingRequest(consent) ? 'Consentimiento pendiente de respuesta familiar.' : ''}
+        ${consent.previousCenter ? 'El alumno ha dejado ese centro. La solicitud se conserva en el historial.' : ''}
         ${consent.status === 'ACCEPTED' ? `Aceptado el ${escapeConsentMarkup(formatDate(consent.acceptedAt))}.` : ''}
         ${consent.status === 'REJECTED' ? `Rechazado el ${escapeConsentMarkup(formatDate(consent.rejectedAt))}.` : ''}
         ${consent.status === 'REVOKED' ? `Revocado el ${escapeConsentMarkup(formatDate(consent.revokedAt))}.` : ''}
@@ -273,7 +278,7 @@ async function loadConsents() {
   const child = isFamilyRole() && new URLSearchParams(location.search).get('alumno');
   const response = await apiRequest(child ? '/consents?studentId=' + encodeURIComponent(child) : '/consents');
   const consents = response.data.consents || [];
-  if (isFamilyRole()) consents.sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'));
+  if (isFamilyRole()) consents.sort((a, b) => Number(pendingRequest(b)) - Number(pendingRequest(a)));
   renderConsents(consents);
 }
 
@@ -285,6 +290,7 @@ function configureFamilyFilter() {
   document.querySelector('.hero-copy > p').textContent = 'Aquí puedes responder a las solicitudes pendientes y consultar las anteriores. En Inicio y en la ficha de cada hijo verás la autorización registrada por su centro.';
   document.querySelector('.consent-list-card h2').textContent = 'Solicitudes familiares';
   document.querySelector('#consents-count-accepted + p').textContent = 'Solicitudes que ya se aceptaron.';
+  document.querySelector('#consents-count-other + p').textContent = 'Rechazadas, revocadas, caducadas o sin responder en centros anteriores.';
   const children = currentUser.context?.children || [];
   const requested = new URLSearchParams(location.search).get('alumno');
   const select = document.getElementById('consent-child');
@@ -479,8 +485,7 @@ revokeConsentForm?.addEventListener('submit', async (event) => {
 
 reloadConsentsButton?.addEventListener('click', async () => {
   try {
-    await loadActiveVersion();
-    await loadConsents();
+    await Promise.all([loadActiveVersion(), loadConsents()]);
   } catch (error) {
     showBanner(error.message || 'No se han podido actualizar los consentimientos.', 'error');
   }
@@ -501,14 +506,12 @@ modalLogoutButton?.addEventListener('click', async () => {
 });
 
 (async function init() {
-  await sessionReady;
+  currentUser = await sessionReady;
   if (!ensureAuth()) {
     return;
   }
 
   try {
-    const meResponse = await apiRequest('/auth/me');
-    currentUser = meResponse.data.user;
     configureFamilyFilter();
     if (profileNameElement) {
       profileNameElement.textContent = currentUser.name;
@@ -518,8 +521,7 @@ modalLogoutButton?.addEventListener('click', async () => {
     }
     setLegalLinkVisible(String(currentUser.role || '').toUpperCase() === 'ADMIN');
 
-    await loadActiveVersion();
-    await loadConsents();
+    await Promise.all([loadActiveVersion(), loadConsents()]);
   } catch (error) {
     showBanner(error.message || 'No se pudieron cargar los consentimientos.', 'error');
   } finally {

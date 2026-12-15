@@ -14,6 +14,8 @@ function reply(fn) {
   };
 }
 enrollmentRouter.use(authMiddleware);
+enrollmentRouter.get('/family/evaluation-permissions', requireRole(['FAMILY']),
+  validateRequest({query:emptyQuerySchema}), reply((req) => service.familyEvaluationPermissions(req.user)));
 enrollmentRouter.get('/students/:id/evaluation-permission', requireRole(['FAMILY']),
   validateRequest({params:paramsSchema('id'), query:emptyQuerySchema}),
   reply((req) => service.familyEvaluationPermission(req.user,req.params.id)));

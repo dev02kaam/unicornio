@@ -16,6 +16,8 @@ let editing = null;
 let inspecting = false;
 let previewUrl = '';
 let questionDirty = false;
+let questionRequest = 0;
+let loadingQuestionStatus;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -35,11 +37,16 @@ function pinned(ref) { return bank.get(ref.id)?.find((q) => q.revision === ref.r
 function searchKey(value) {
   return value.toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').trim();
 }
-function matches(q, query) { return searchKey([q.category, q.text, q.id, q.code].join(' ')).includes(searchKey(query)); }
+const searchTexts = new WeakMap();
+function matches(q, query) {
+  if (!query) return true;
+  if (!searchTexts.has(q)) searchTexts.set(q, searchKey([q.category, q.text, q.id, q.code].join(' ')));
+  return searchTexts.get(q).includes(query);
+}
 function audioLabel(q) {
-  if (q.audioPreviewOnly) return 'Solo vista previa';
-  if (!q.voices) return q.audioId ? 'Con audio' : 'Sin audio';
-  const count = Object.keys(q.voices).length;
+  if (q.audioPreviewOnly) return 'Audio solo en vista previa';
+  const count = q.voiceCount ?? Object.keys(q.voices || {}).length;
+  if (!count) return q.audioId || q.hasAudio ? 'Con audio' : 'Sin audio';
   return count === 1 ? '1 voz' : count + ' voces';
 }
 function metadata(q) {
@@ -97,10 +104,11 @@ function openCategories(inEditor) {
   byId('categories-dialog').showModal();
   byId('category-name').focus();
 }
-function passesFilters(q, prefix) {
+function questionFilter(prefix) {
   const category = byId(prefix + '-category').value;
   const stage = byId(prefix + '-stage').value;
-  return matches(q, byId(prefix + '-search').value) && (!category || category === q.categoryId)
+  const query = searchKey(byId(prefix + '-search').value);
+  return (q) => matches(q, query) && (!category || category === q.categoryId)
     && (!stage || q.stage === stage || q.stage === 'BOTH');
 }
 function tablePage(key, items, label, emptyMessage, renderRow) {
@@ -132,7 +140,7 @@ function tableRow(title, values, action, summary = values.join(' · ')) {
   return row;
 }
 function renderBank() {
-  const filtered = latest().filter((q) => passesFilters(q, 'bank'));
+  const filtered = latest().filter(questionFilter('bank'));
   tablePage('bank', filtered, 'Preguntas', 'No hay preguntas que coincidan con los filtros.', (q) => {
     const conditional = q.kind === 'CONDITIONAL';
     const row = tableRow(q.text, [q.category, stageNames[q.stage], q.ageMin + '–' + q.ageMax + ' años', audioLabel(q), 'v' + q.revision],
@@ -215,6 +223,9 @@ function fillQuestion(q) {
   const historical = q && bank.get(q.id)[0].revision !== q.revision;
   const locked = Boolean(inspecting || historical);
   const conditional = q?.kind === 'CONDITIONAL';
+  const code = q?.code || (conditional || q?.kind === 'GENERAL' ? q.id : '');
+  byId('question-code').hidden = !code;
+  byId('question-code').textContent = code;
   byId('editor-title').textContent = q ? (locked ? 'Consultar pregunta' : 'Editar pregunta') : 'Nueva pregunta';
   byId('question-fields').disabled = locked;
   byId('option-fields').disabled = locked;
@@ -242,7 +253,29 @@ function fillQuestion(q) {
   questionDirty = false;
   updateAudioPreview();
 }
-function openQuestion(q = null, readOnly = false) {
+async function openQuestion(q = null, readOnly = false) {
+  const request = ++questionRequest;
+  if (loadingQuestionStatus) loadingQuestionStatus();
+  if (q && !q.options) {
+    const status = byId(byId('process-dialog').open ? 'process-status' : 'design-status');
+    const previous = status.textContent;
+    status.textContent = 'Cargando pregunta…';
+    loadingQuestionStatus = () => {
+      if (status.textContent === 'Cargando pregunta…') status.textContent = previous;
+      loadingQuestionStatus = null;
+    };
+    try {
+      const { data } = await apiRequest(api + '/questions/' + encodeURIComponent(q.id));
+      if (request !== questionRequest) return;
+      bank.set(q.id, data);
+      q = readOnly ? pinned(q) : data[0];
+    } catch (error) {
+      if (request === questionRequest) status.textContent = getApiErrorMessage(error);
+      return;
+    } finally {
+      if (request === questionRequest) loadingQuestionStatus();
+    }
+  }
   inspecting = readOnly;
   byId('version-field').hidden = !q || q.kind === 'CONDITIONAL';
   if (q) {
@@ -324,7 +357,8 @@ function renderPicker() {
   const picker = byId('picker');
   const previous = picker.value;
   const used = new Set(selection.map((ref) => ref.id));
-  const choices = latest().filter((q) => q.kind !== 'CONDITIONAL' && !used.has(q.id) && passesFilters(q, 'picker'));
+  const matchesFilters = questionFilter('picker');
+  const choices = latest().filter((q) => q.kind !== 'CONDITIONAL' && !used.has(q.id) && matchesFilters(q));
   const options = choices.map((q) => {
     const disabled = !canAddStage(q.stage, lock);
     const option = new Option((disabled ? 'Bloqueada · ' : '') + q.text + ' · ' + metadata(q), q.id);
@@ -396,6 +430,8 @@ function openProcess(record) {
 }
 function closeProcess() {
   if (byId('process-form').inert || (changed && !window.confirm('¿Descartar los cambios pendientes del proceso?'))) return;
+  questionRequest++;
+  if (loadingQuestionStatus) loadingQuestionStatus();
   changed = false;
   byId('process-dialog').close();
   const row = [...byId('process-list').rows].find((r) => r.dataset.processId === processId);
@@ -526,13 +562,14 @@ async function initializeDesign() {
     if (!getTokenRole()) { location.replace('/login.html'); return; }
     if (getTokenRole() !== 'PROFESSIONAL') { location.replace('/dashboard.html'); return; }
     renderRoleNavigation(byId('design-navigation'), 'PROFESSIONAL');
-    const { data } = await apiRequest(api + '/workspace');
+    const { data } = await apiRequest(api + '/workspace?view=' + (processPage ? 'processes' : 'bank'));
     for (const category of data.categories) categoryCatalog.set(category.id, category);
     for (const id of ['bank-stage', 'picker-stage', 'question-stage']) {
       byId(id).replaceChildren(new Option(id === 'question-stage' ? 'Selecciona la etapa' : 'Todas las etapas', ''),
         ...Object.entries(stageNames).map(([key, name]) => new Option(name, key)));
     }
     for (const q of data.questions) {
+      q.category = categoryCatalog.get(q.categoryId)?.name || '';
       if (!bank.has(q.id)) bank.set(q.id, []);
       bank.get(q.id).push(q);
     }

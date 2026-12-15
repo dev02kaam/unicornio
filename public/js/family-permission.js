@@ -1,5 +1,14 @@
 async function readFamilyEvaluationPermission(studentId) {
   const { data } = await apiRequest('/enrollment/students/' + encodeURIComponent(studentId) + '/evaluation-permission');
+  return formatFamilyPermission(data);
+}
+
+async function readFamilyEvaluationPermissions() {
+  const { data } = await apiRequest('/enrollment/family/evaluation-permissions', { signal: AbortSignal.timeout?.(4500) });
+  return new Map(data.map((row) => [row.studentId, row]));
+}
+
+function formatFamilyPermission(data) {
   const badges = {
     ACCEPTED: ['Autorizado', 'table-badge consent-badge--success'],
     PENDING: ['Pendiente de verificar', 'table-badge'],

@@ -6,7 +6,7 @@ const { AppError } = require('../utils/errors');
 const { key, permissionChange, recordPermission } = require('./external-permissions.service');
 const { columnsFor, readCsv } = require('../utils/enrollment-csv');
 const { familyStudentIds } = require('../models/user.model');
-const { findPrimaryCenterIdForUser, findCenterById } = require('../utils/organization.helpers');
+const { activeStudentCenter } = require('../utils/organization.helpers');
 const { relationshipFor, storedRelationship } = require('../utils/family-relationships');
 const { planEnrollment } = require('./enrollment-plan');
 
@@ -84,20 +84,24 @@ function roster(actor,groupId) {
   },{groupId});
 }
 
-async function familyEvaluationPermission(actor, studentId) {
-  const unavailable = () => new AppError('Ficha de alumno no disponible.', 404);
-  if (actor.role !== 'FAMILY') throw unavailable();
+async function familyEvaluationPermissions(actor, studentId = null) {
+  if (actor.role !== 'FAMILY') throw new AppError('Ficha de alumno no disponible.', 404);
   if (env.appProfile === 'demo') {
-    const student = database.getUsers().find((user) => user.id === studentId && user.role === 'STUDENT' && user.isActive);
-    if (!student || !familyStudentIds(actor).includes(studentId)) throw unavailable();
-    const center = findCenterById(findPrimaryCenterIdForUser(studentId) || student.schoolId);
-    if (!center?.isActive) return { centerName:null, status:'PENDING', date:null };
-    const { rows: [permission] } = await database.query(`select status, effective_date::text as date
-      from unicornio_external_permissions where student_id=$1 and center_id=$2`, [studentId,center.id]);
-    return { centerName:center.name, status:permission?.status || 'PENDING', date:permission?.date || null };
+    const linked = new Set(familyStudentIds(actor));
+    const students = database.getUsers().filter((user) => user.role === 'STUDENT' && user.isActive
+      && linked.has(user.id) && (studentId === null || user.id === studentId));
+    if (!students.length) return [];
+    const { rows } = await database.query(`select student_id, center_id, status, effective_date::text as date
+      from unicornio_external_permissions where student_id=any($1::text[])`, [students.map((s) => s.id)]);
+    const permissions = new Map(rows.map((p) => [key(p.student_id,p.center_id),p]));
+    return students.map((student) => {
+      const center = activeStudentCenter(student);
+      const permission = center && permissions.get(key(student.id,center.id));
+      return { studentId:student.id, centerName:center?.name ?? null, status:permission?.status || 'PENDING', date:permission?.date || null };
+    });
   }
 
-  const { rows: [permission] } = await database.query(`select center.name as "centerName",
+  const { rows } = await database.query(`select distinct s.public_id::text as "studentId", center.name as "centerName",
       coalesce(p.status,'PENDING') as status, p.effective_date::text as date
     from unicornio_family_links link
     join unicornio_users f on f.id=link.family_user_id and f.role='FAMILY' and f.status='ACTIVE'
@@ -109,10 +113,17 @@ async function familyEvaluationPermission(actor, studentId) {
     ) assigned on true
     left join unicornio_centers center on center.id=assigned.center_id and center.status='ACTIVE'
     left join unicornio_external_permissions p on p.student_id=s.public_id::text and p.center_id=center.public_id::text
-    where f.public_id=$1 and s.public_id::text=$2 and link.active_from<=now() and (link.active_until is null or link.active_until>now())`,
+    where f.public_id=$1 and ($2::text is null or s.public_id::text=$2)
+      and link.active_from<=now() and (link.active_until is null or link.active_until>now())`,
   [actor.id,studentId]);
-  if (!permission) throw unavailable();
-  return permission;
+  return rows;
+}
+
+async function familyEvaluationPermission(actor, studentId) {
+  const [permission] = await familyEvaluationPermissions(actor,studentId);
+  if (!permission) throw new AppError('Ficha de alumno no disponible.', 404);
+  const { centerName, status, date } = permission;
+  return { centerName, status, date };
 }
 
 function updatePermission(actor,input) {
@@ -209,4 +220,4 @@ function importCsv(actor,input,confirm) {
     return preview;
   },{write:confirm,importRows:rows,groupId:input.groupId});
 }
-module.exports = { options, roster, familyEvaluationPermission, permissionHistory, updatePermission, importCsv };
+module.exports = { options, roster, familyEvaluationPermission, familyEvaluationPermissions, permissionHistory, updatePermission, importCsv };

@@ -1,10 +1,12 @@
 const { createHash, randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { database } = require('../config/database');
+const { env } = require('../config/env');
 const { AppError } = require('../utils/errors');
 const { questionnaireVersions, getQuestionnaireFamily } = require('../data/questionnaires/catalog');
 const { matchesSentinelRule } = require('./questionnaire-scoring.service');
 const { loadGeneralBankRows } = require('../data/questionnaires/general');
-const { loadSpecificAudio, specificAudio, conditionalRows, specificAudioSource } = require('../data/questionnaires/specific');
+const { loadSpecificAudio, specificAudio, conditionalRows, specificAudioSource, specificCode } = require('../data/questionnaires/specific');
 const { getUserGroupAssignments } = require('../utils/organization.helpers');
 
 const temporalPrefix = 'Durante los dos últimos meses';
@@ -49,18 +51,44 @@ function catalogBankRows() {
     const { code, voices } = specificAudio(definition.id, question);
     // Keep present-time safety recordings out of the two-month adaptation.
     const audioPreviewOnly = /^(?:Ahora mismo|En este momento)\s/iu.test(question.text);
-    return [
+    const recorded = { ...adapted, code, voices, audioPreviewOnly };
+    const rows = [
       { id, revision: 1, content },
       { id, revision: 2, content: adapted },
-      { id, revision: 3, audioId: Object.values(voices)[0], content: { ...adapted, code, voices, audioPreviewOnly } },
+      { id, revision: 3, audioId: Object.values(voices)[0], content: recorded },
     ];
+    // Keep references to the original three revisions stable for existing processes.
+    if (question.text.startsWith('En este momento ')) {
+      rows.push({ ...rows[2], revision: 4, content: { ...recorded, text: text.replace(', en este momento ', ', ') } });
+    }
+    return rows;
   }));
 }
 
 async function initializeQuestionBank() {
   await database.transaction(async (client) => {
     await loadSpecificAudio(client);
-    const rows = [...catalogBankRows(), ...conditionalRows, ...await loadGeneralBankRows(client)];
+    const catalog = [...catalogBankRows(), ...conditionalRows, ...await loadGeneralBankRows(client)];
+    const revisions = new Map();
+    for (const q of catalog) revisions.set(q.id, Math.max(revisions.get(q.id) || 0, q.revision));
+    const missing = await client.query(`select wanted.id, v.revision, prior.content as previous, prior.audio_id
+      from unnest($1::text[], $2::int[]) wanted(id, latest)
+      cross join lateral generate_series(1, wanted.latest) v(revision)
+      left join unicornio_bank_question_versions prior on v.revision=4 and prior.id=wanted.id and prior.revision=3
+      where not exists (select 1 from unicornio_bank_question_versions installed
+        where installed.id=wanted.id and installed.revision=v.revision)`, [[...revisions.keys()], [...revisions.values()]]);
+    if (!missing.rowCount) return;
+    // A professional may already have used v3. Never supersede that edit with the v4 correction.
+    const byRevision = new Map(catalog.map((q) => [q.id + ':' + q.revision, q]));
+    const rows = [];
+    for (const row of missing.rows) {
+      if (row.previous) {
+        const original = byRevision.get(row.id + ':3');
+        if (row.audio_id !== original.audioId || !isDeepStrictEqual(row.previous, original.content)) continue;
+      }
+      rows.push(byRevision.get(row.id + ':' + row.revision));
+    }
+    if (!rows.length) return;
     const names = [...new Set(rows.map((q) => q.content.category))];
     await client.query(`insert into unicornio_question_categories (name) select unnest($1::text[])
       on conflict (name_key) do nothing`, [names]);
@@ -73,7 +101,7 @@ async function initializeQuestionBank() {
 }
 
 function bankQuestion(row) {
-  return { ...row.content, category: row.category_name ?? row.content.category, categoryId: row.category_id,
+  return { ...row.content, code: specificCode(row.id), category: row.category_name ?? row.content.category, categoryId: row.category_id,
     id: row.id, revision: row.revision, audioId: row.audio_id };
 }
 
@@ -93,8 +121,13 @@ async function setCategoryArchived(id, archived) {
   return result.rows[0];
 }
 
-const processSelect = `select p.*, coalesce(y.legacy_id, y.public_id::text) as year_key, y.name as year_label
-  from unicornio_evaluation_processes p join unicornio_academic_years y on y.id = p.academic_year_id`;
+function processSelect(publicIds = false) {
+  const yearKey = publicIds ? 'y.public_id::text' : 'coalesce(y.legacy_id,y.public_id::text)';
+  return `select p.*, ${yearKey} as year_key, y.name as year_label
+    from unicornio_evaluation_processes p join unicornio_academic_years y on y.id = p.academic_year_id`;
+}
+
+const visibleProcesses = ' where p.owner_id=$1 or p.published_id is not null order by p.updated_at desc';
 
 function processView(row, actor) {
   return { id: row.id, title: row.title, academicYearId: row.year_key, yearLabel: row.year_label,
@@ -102,11 +135,56 @@ function processView(row, actor) {
     editable: row.owner_id === actor && !row.published_id };
 }
 
-async function workspace(actor) {
+async function questionHistory(id) {
+  const { rows } = await database.query(`select q.*, c.name as category_name from unicornio_bank_question_versions q
+    join unicornio_question_categories c on c.id=q.category_id where q.id=$1 order by q.revision desc`, [id]);
+  if (!rows.length) throw new AppError('Pregunta no encontrada.', 404);
+  return rows.map(bankQuestion);
+}
+
+async function compactWorkspace(actor, includeProcesses) {
+  return database.transaction(async (client) => {
+    let processes = [];
+    let years = [];
+    if (includeProcesses) {
+      const production = env.appProfile === 'production';
+      const owner = production
+        ? (await client.query('select coalesce(legacy_id,public_id::text) as id from unicornio_users where public_id=$1', [actor])).rows[0].id
+        : actor;
+      const yearKey = production ? 'public_id::text' : 'coalesce(legacy_id, public_id::text)';
+      years = (await client.query('select ' + yearKey + ' as id, name as label from unicornio_academic_years order by starts_on desc')).rows;
+      const result = await client.query(processSelect(production) + visibleProcesses, [owner]);
+      processes = result.rows.map((row) => processView(row, owner));
+    }
+    // Only summaries of the latest and explicitly pinned versions are needed for the lists.
+    const pinned = processes.flatMap((p) => p.items);
+    const { rows } = await client.query(`with wanted as (
+        select id, max(revision) as revision from unicornio_bank_question_versions group by id
+        union select id, revision from jsonb_to_recordset($1::jsonb) as pin(id text, revision int)
+      )
+      select q.id, q.revision, q.category_id as "categoryId",
+        q.content->>'text' as text, q.content->>'stage' as stage, q.content->>'kind' as kind,
+        (q.content->>'ageMin')::int as "ageMin", (q.content->>'ageMax')::int as "ageMax",
+        (q.content->>'audioPreviewOnly')::boolean as "audioPreviewOnly",
+        q.audio_id is not null as "hasAudio",
+        (select count(*)::int from jsonb_object_keys(q.content->'voices')) as "voiceCount"
+      from wanted w join unicornio_bank_question_versions q using (id, revision)
+      order by q.id, q.revision desc`, [JSON.stringify(pinned)]);
+    const categories = (await client.query('select ' + categoryColumns + ' from unicornio_question_categories order by name_key')).rows;
+    const questions = rows.map(({ kind, audioPreviewOnly, hasAudio, ...row }) => ({
+      ...row, code: specificCode(row.id), kind: kind || undefined,
+      audioPreviewOnly: audioPreviewOnly || undefined, hasAudio: (!row.voiceCount && hasAudio) || undefined,
+    }));
+    return { questions, processes, years, categories };
+  });
+}
+
+async function workspace(actor, view) {
+  if (view) return compactWorkspace(actor, view === 'processes');
   const [bank, processes, years, categories] = await Promise.all([
     database.query(`select q.*, c.name as category_name from unicornio_bank_question_versions q
       join unicornio_question_categories c on c.id=q.category_id order by q.id, q.revision desc`),
-    database.query(processSelect + ' where p.owner_id = $1 or p.published_id is not null order by p.updated_at desc', [actor]),
+    database.query(processSelect() + visibleProcesses, [actor]),
     database.query('select coalesce(legacy_id, public_id::text) as id, name as label from unicornio_academic_years order by starts_on desc'),
     database.query('select ' + categoryColumns + ' from unicornio_question_categories order by name_key'),
   ]);
@@ -138,6 +216,7 @@ async function saveQuestion(id, data) {
       if (!current || current.revision !== revision) throw conflict();
       if (current.content.kind === 'CONDITIONAL') throw new AppError('Pregunta condicional de solo lectura.', 400);
       previous = current;
+      if (specificCode(id)) content.code = specificCode(id);
       if (current.content.kind === 'GENERAL') content.kind = 'GENERAL';
       if (audio === 'keep') {
         if ((content.kind === 'GENERAL' || current.content.voices) && current.audio_id && current.content.text !== content.text) {
@@ -148,7 +227,6 @@ async function saveQuestion(id, data) {
         }
         audioId = current.audio_id;
         if (current.content.voices) content.voices = current.content.voices;
-        if (current.content.code) content.code = current.content.code;
         if (current.content.audioPreviewOnly) content.audioPreviewOnly = true;
       }
     }
@@ -200,7 +278,7 @@ async function saveProcess(id, data, actor) {
       : await client.query(`insert into unicornio_evaluation_processes (title, academic_year_id, term, items, owner_id)
           values ($1,$2,$3,$4,$5) returning id`, params);
     if (!result.rowCount) throw conflict();
-    const row = (await client.query(processSelect + ' where p.id=$1', [result.rows[0].id])).rows[0];
+    const row = (await client.query(processSelect() + ' where p.id=$1', [result.rows[0].id])).rows[0];
     return processView(row, actor);
   });
 }
@@ -230,7 +308,7 @@ function compileProcess(items) {
 
 async function publishProcess(id, data, actor) {
   return database.transaction(async (client) => {
-    const row = (await client.query(processSelect + ' where p.id=$1 and p.owner_id=$2 for update of p', [id, actor])).rows[0];
+    const row = (await client.query(processSelect() + ' where p.id=$1 and p.owner_id=$2 for update of p', [id, actor])).rows[0];
     if (!row) throw new AppError('Proceso no encontrado.', 404);
     if (row.published_id && row.revision === data.revision + 1) return processView(row, actor);
     if (row.published_id || row.revision !== data.revision) throw conflict();
@@ -255,17 +333,30 @@ async function readAudio(id, user, participantIds = null) {
   const params = [id];
   if (user.role === 'STUDENT') {
     const source = specificAudioSource(id);
-    params.push(user.id, getUserGroupAssignments(user.id).map((a) => a.groupId));
+    // The portal supplies a public UUID. Classroom sessions already hold a checked
+    // membership and a locked list of participant IDs in their transaction.
+    const portal = env.appProfile === 'production' && !participantIds;
+    params.push(user.id);
     // Legacy catalog versions have no embedded audio IDs. Match the exact recorded question.
     params.push(source?.definitionId ?? null, source ? JSON.stringify([{ number: source.number, text: source.text }]) : null);
+    if (!portal) params.push(getUserGroupAssignments(user.id).map((a) => a.groupId));
     if (participantIds) params.push(participantIds);
+    const membership = portal ? `exists (
+      select 1 from unicornio_users u
+      join unicornio_group_assignments ga on ga.user_id=u.id and ga.role='STUDENT'
+      join unicornio_groups g on g.id=ga.group_id
+      where u.public_id=$2 and u.role='STUDENT' and u.status='ACTIVE'
+        and coalesce(u.legacy_id,u.public_id::text)=p.student_id
+        and coalesce(g.legacy_id,g.public_id::text)=c.group_id
+        and ga.active_from<=now() and (ga.active_until is null or ga.active_until>now())
+    )` : 'p.student_id=$2 and c.group_id=any($5::text[])';
     allowed = ` and exists (select 1 from unicornio_questionnaire_participants p
       join unicornio_questionnaire_campaigns c on c.id=p.campaign_id
       join unicornio_questionnaire_versions v on v.id=p.questionnaire_version_id
-      where p.student_id=$2 and c.group_id=any($3::text[]) and p.status='IN_PROGRESS' and c.status='LIVE'
+      where ${membership} and p.status='IN_PROGRESS' and c.status='LIVE'
         ${participantIds ? 'and p.id=any($6::text[])' : ''}
         and (c.live_expires_at is null or c.live_expires_at>now())
-        and ((v.status='EXPERIMENTAL' and v.id=$4 and v.questions @> $5::jsonb)
+        and ((v.status='EXPERIMENTAL' and v.id=$3 and v.questions @> $4::jsonb)
           or v.questions @> jsonb_build_array(jsonb_build_object('audioId', a.id))
           or exists (select 1 from jsonb_array_elements(v.questions) q
             cross join lateral jsonb_each_text(q->'voices') voice where voice.value=a.id)))`;
@@ -275,5 +366,5 @@ async function readAudio(id, user, participantIds = null) {
   return result.rows[0];
 }
 
-module.exports = { initializeQuestionBank, workspace, createCategory, setCategoryArchived, saveQuestion, saveProcess,
+module.exports = { initializeQuestionBank, workspace, questionHistory, createCategory, setCategoryArchived, saveQuestion, saveProcess,
   publishProcess, readAudio, compileProcess };

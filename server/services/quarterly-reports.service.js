@@ -50,7 +50,7 @@ async function options(actor) {
 
 const published = `join unicornio_evaluation_processes ep on ep.published_id=cv.questionnaire_version_id
   join unicornio_questionnaire_versions v on v.id=ep.published_id`;
-const projection = 'c.group_id, ep.term, v.id as version_id, ep.title, v.questions';
+const projection = "c.group_id, ep.term, v.id as version_id, ep.title, v.questions, v.scoring_rules->'sentinelRules' as alerts";
 
 async function readAttempts(client, conditions, params) {
   // Only these scoped report transactions may read the other attempts needed for comparisons.

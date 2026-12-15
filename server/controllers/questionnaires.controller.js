@@ -24,7 +24,7 @@ const {
 
 async function listDefinitionsController(req, res, next) {
   try {
-    const catalog = await listQuestionnaireDefinitions(req.user);
+    const catalog = await listQuestionnaireDefinitions(req.user, { summary: req.query.view === 'summary' });
     return sendSuccess(res, catalog, 'Procesos de evaluación cargados.');
   } catch (error) {
     return next(error);

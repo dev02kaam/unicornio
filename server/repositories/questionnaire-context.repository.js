@@ -44,6 +44,17 @@ async function persistConsentChanges(changes, guardianId) {
             where coalesce(f.legacy_id,f.public_id::text)=$1 and coalesce(s.legacy_id,s.public_id::text)=$2
             and l.active_from<=now() and (l.active_until is null or l.active_until>now()) for share of l`, [guardianId,consent.studentId]);
           if (!link.rowCount) throw new AppError('El vínculo familiar ya no está activo.', 403);
+          if (previous?.status === 'PENDING' && ['ACCEPTED','REJECTED'].includes(consent.status)) {
+            const placement = await client.query(`select coalesce(c.legacy_id,c.public_id::text) as center
+              from unicornio_center_assignments a join unicornio_users s on s.id=a.user_id
+              join unicornio_centers c on c.id=a.center_id
+              where coalesce(s.legacy_id,s.public_id::text)=$1 and s.status='ACTIVE' and c.status='ACTIVE'
+              and a.role='STUDENT' and a.active_from<=now() and (a.active_until is null or a.active_until>now())
+              order by a.is_primary desc, a.created_at, a.id limit 1 for share of a`, [consent.studentId]);
+            if (placement.rows[0]?.center !== consent.centerId) {
+              throw new AppError('La solicitud no corresponde al centro actual del alumno.', 409);
+            }
+          }
         }
         if (!previous) {
           await client.query(`insert into unicornio_consent_records

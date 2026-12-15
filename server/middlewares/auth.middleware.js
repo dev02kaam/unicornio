@@ -28,8 +28,9 @@ async function authenticateRequest(req, _res, next, { config, repository }) {
       return database.runAsUser(internalId, async () => {
         try {
           if (!needsDashboardReadCollections(req)) return next();
+          const sessionOnly = /^\/api\/auth\/(?:me|session)$/.test(req.originalUrl.split('?')[0]);
           req.dashboardReadCollections ||= await database.transaction(
-            (client) => loadDashboardReadCollections(publicUser, client),
+            (client) => loadDashboardReadCollections(publicUser, client, { sessionOnly }),
           );
           const profile = req.dashboardReadCollections.users.find((user) => user.id === publicUser.id);
           req.user = { ...publicUser, ...profile };

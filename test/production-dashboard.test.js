@@ -92,6 +92,7 @@ test('production conserva el contexto familiar y sus asignaciones con ids public
   const app = createProductionApp(t, 'FAMILY');
   const profile = await request(app).get('/api/auth/me').expect(200);
   assert.equal(profile.body.data.user.context.linkedStudent.id, studentId);
+  assert.deepEqual(profile.body.data.user.context.children[0].requestSummary, {total:1,pending:1,accepted:0});
   assert.equal(profile.body.data.user.context.center.id, 'public-center');
   const assignments = await request(app).get(`/api/users/${studentId}/assignments`).expect(200);
   assert.equal(assignments.body.data.groups[0].group.name, 'Clase');

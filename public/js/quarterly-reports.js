@@ -46,8 +46,10 @@ function renderReportTable(title, firstColumn, rows) {
     const tr = body.insertRow();
     const th = reportElement('th', row.title);
     th.scope = 'row';
-    if (row.revision) th.append(reportElement('small', 'Versión ' + row.revision + (row.changedVersion ? ' · Cambio de versión' : '')));
+    if (row.revisions) th.append(reportElement('small', 'Versiones ' + row.revisions.join(' y ')));
+    else if (row.revision) th.append(reportElement('small', 'Versión ' + row.revision + (row.changedVersion ? ' · Cambio de versión' : '')));
     else if (row.changedVersion) th.append(reportElement('small', 'Contiene versiones distintas en el curso'));
+    if (row.audioOnlyChange) th.append(reportElement('small', 'Agrupadas porque solo cambia el audio.'));
     tr.append(th);
     for (const cell of row.terms) {
       const td = tr.insertCell();

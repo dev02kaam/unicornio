@@ -886,7 +886,7 @@ async function submitAlertAction(event) {
 }
 
 async function initialize() {
-  await sessionReady;
+  const user = await sessionReady;
   state.role = String(getTokenRole() || '').toUpperCase();
   state.userId = getTokenSubject();
   if (!getToken() || !state.userId) {
@@ -899,16 +899,13 @@ async function initialize() {
   }
 
   try {
-    const requests = [
-      apiRequest(`/users/${encodeURIComponent(state.userId)}`),
-      apiRequest('/questionnaire-campaigns'),
-    ];
+    const requests = [apiRequest('/questionnaire-campaigns')];
     if (state.role === 'PROFESSIONAL') {
       requests.push(apiRequest(`/users/${encodeURIComponent(state.userId)}/assignments`));
-      requests.push(apiRequest('/questionnaire-definitions'));
+      requests.push(apiRequest('/questionnaire-definitions?view=summary'));
     }
-    const [userResponse, campaignResponse, assignmentsResponse, definitionsResponse] = await Promise.all(requests);
-    accountName.textContent = userResponse.data.user.name;
+    const [campaignResponse, assignmentsResponse, definitionsResponse] = await Promise.all(requests);
+    accountName.textContent = user.name;
     state.campaigns = campaignResponse.data.campaigns || [];
 
     if (state.role === 'PROFESSIONAL') {

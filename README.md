@@ -90,6 +90,14 @@ El servidor carga las grabaciones en PostgreSQL al arrancar. Comprueba el SHA-25
 
 Las grabaciones específicas leen la frase del cuestionario original. En los procesos, la referencia a los dos últimos meses aparece en pantalla. Las preguntas `SUI_020` y `ACO_040` de ambas etapas hablan de seguridad en el momento actual. Sus voces se reproducen en el cuestionario original y en la vista previa. El proceso adaptado conserva el texto y las opciones sin reproducir esas grabaciones.
 
+La revisión 4 de `ESP_SEC_SUI_020` y `ESP_SEC_ACO_040` elimina la expresión «en este momento» del enunciado de dos meses. Los procesos existentes conservan la revisión elegida. Los informes trimestrales agrupan las revisiones 2 y 3 únicamente si la tercera aporta las voces oficiales y coinciden enunciado, etapa, categoría, tipo, obligatoriedad, opciones, puntuación y alertas. El informe indica cuándo se ha agrupado el cambio de audio.
+
+El banco carga la versión más reciente de cada pregunta. Al abrir la ficha se descarga su historial. La vista de procesos incluye también las versiones que usan los borradores y procesos publicados. El servidor comprueba qué versiones y MP3 faltan al arrancar.
+
+## Solicitudes de las familias
+
+El panel reúne las autorizaciones de los hijos vinculados y muestra las solicitudes pendientes de sus centros actuales. Si el alumno cambia de centro, las solicitudes pendientes del anterior quedan en el historial de solo lectura. La familia conserva la opción de revocar consentimientos aceptados. La autorización externa para evaluaciones se consulta por separado para cada alumno en su centro actual.
+
 ## Identidad y API
 
 ### Acceso adulto sin proveedor externo

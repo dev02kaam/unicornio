@@ -10,6 +10,7 @@ const {
 } = require('./users.service');
 const {
   findCenterById,
+  activeStudentCenter,
 } = require('../utils/organization.helpers');
 const {
   CONSENT_STATUSES,
@@ -102,8 +103,17 @@ function operationalConsentView(user) {
   return user.role === 'PROFESSIONAL' || user.role === 'TEACHER';
 }
 
+function previousCenterRequest(consent) {
+  return consent.status === CONSENT_STATUSES.PENDING
+    && activeStudentCenter(findUserById(consent.studentId))?.id !== consent.centerId;
+}
+
 function consentForViewer(consent, user) {
-  if (!consent || !operationalConsentView(user)) return buildConsentSummary(consent);
+  if (!consent || !operationalConsentView(user)) {
+    const summary = buildConsentSummary(consent);
+    if (consent && user.role === 'FAMILY' && previousCenterRequest(consent)) summary.previousCenter = true;
+    return summary;
+  }
   const { id, studentId, centerId, legalTextVersionId, campaignId, status, createdAt, updatedAt,
     acceptedAt, rejectedAt, revokedAt, expiresAt } = createConsentModel(consent);
   const center = findCenterById(centerId);
@@ -533,6 +543,9 @@ function assertConsentPermission(consent, user) {
 function assertFamilyActionPermission(consent, user) {
   if (!canFamilyActOnConsent(user, consent)) {
     throw new AppError('No tienes permiso para actuar sobre este consentimiento.', 403, null, 'FORBIDDEN');
+  }
+  if (previousCenterRequest(consent)) {
+    throw new AppError('La solicitud no corresponde al centro actual del alumno.', 409);
   }
 }
 

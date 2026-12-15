@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const { questionnaireVersions } = require('./catalog');
 const { loadQuestionAudio } = require('./audio');
 const manifest = require('./specific-audio.json');
@@ -31,6 +32,14 @@ function specificAudio(definitionId, question) {
   return asset?.text === question.text ? asset : null;
 }
 
+function isCatalogAudioRevision(question) {
+  const asset = byQuestion.get(question.bankId);
+  if (!asset) return false;
+  if (question.revision === 2) return !question.audioId && !question.voices;
+  return question.revision === 3 && question.audioId === Object.values(asset.voices)[0]
+    && isDeepStrictEqual(question.voices, asset.voices);
+}
+
 // CUESTIONARIOS UNICORNIO, acoso, sección 9. Only these two prompts have recordings.
 const conditionalRows = [
   ['ESP_PRI_ACO_COND_VICT_001', '¿Desde cuándo ocurre?'],
@@ -47,4 +56,8 @@ async function loadSpecificAudio(client) {
   await loadQuestionAudio(client, 'specific-audio', manifest);
 }
 
-module.exports = { loadSpecificAudio, specificAudio, conditionalRows, specificAudioSource: (id) => byAudio.get(id) };
+module.exports = {
+  loadSpecificAudio, specificAudio, conditionalRows, isCatalogAudioRevision,
+  specificCode: (id) => byQuestion.get(id)?.code,
+  specificAudioSource: (id) => byAudio.get(id),
+};

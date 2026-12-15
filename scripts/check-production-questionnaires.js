@@ -76,6 +76,7 @@ async function main() {
     const { staffTabletsRouter,classroomRouter } = require('../server/routes/classroom-tablets.routes');
     app.use('/api/tabletas',staffTabletsRouter);
     app.use('/api/aula',classroomRouter);
+    app.use('/api', require('../server/routes/questionnaires.routes').questionnaireCatalogRouter);
     app.use('/api', require('../server/routes/consents.routes').consentsRouter);
     app.use('/api', require('../server/routes/questionnaires.routes').questionnairesRouter);
     app.use(require('../server/middlewares/error.middleware').errorMiddleware);
@@ -184,6 +185,11 @@ async function main() {
     await setup.query('alter table unicornio_questionnaire_campaigns alter column external_permissions set default true');
     await call('3', 'get', designer + '/workspace', undefined, 403);
     const workspace = await call('6', 'get', designer + '/workspace');
+    const bank = await call('6', 'get', designer + '/workspace?view=bank');
+    assert.equal(bank.questions.length, 392);
+    assert.ok(bank.questions.every((q) => !q.options && !q.voices));
+    assert.ok(JSON.stringify(bank).length < JSON.stringify(workspace).length / 3);
+    await call('3','get',designer + '/workspace?view=bank',undefined,403);
     const questionBody = {
       revision: 0, text: 'Durante los dos últimos meses, he disfrutado de las actividades.',
       category: 'Participación', ageMin: 9, ageMax: 18, audio: null,
@@ -208,7 +214,7 @@ async function main() {
     await call('6', 'put', categoryPath + '/' + category.id, { archived: false });
     const general = workspace.questions.find((q) => q.id === 'GEN_SEC_CTX_001');
     assert.equal(workspace.questions.filter((q) => q.kind === 'GENERAL').length, 70);
-    const specific = workspace.questions.filter((q) => q.code);
+    const specific = workspace.questions.filter((q) => q.revision === 3 && q.code);
     assert.equal(specific.length, 320);
     const recorded = specific.find((q) => q.code === 'ESP_PRI_DEP_001');
     const previous = workspace.questions.find((q) => q.id === recorded.id && q.revision === 2);
@@ -216,6 +222,18 @@ async function main() {
     assert.equal(recorded.text, previous.text);
     assert.deepEqual(recorded.options, previous.options);
     assert.equal(previous.audioId, null);
+    assert.equal(previous.code, recorded.code);
+    for (const code of ['ESP_SEC_ACO_040','ESP_SEC_SUI_020']) {
+      const current = bank.questions.find((q) => q.code === code);
+      assert.equal(current.revision,4);
+      const history = await call('6','get',designer + '/questions/' + current.id);
+      assert.deepEqual(history.map((q) => q.revision),[4,3,2,1]);
+      assert.match(history[1].text, /, en este momento /);
+      assert.equal(current.text,history[1].text.replace(', en este momento ', ', '));
+      assert.deepEqual(history[0].options,history[1].options);
+      assert.equal(history[0].audioPreviewOnly,true);
+    }
+    await call('3','get',designer + '/questions/' + recorded.id,undefined,403);
     const conditional = workspace.questions.filter((q) => q.kind === 'CONDITIONAL');
     assert.equal(conditional.length, 2);
     await request(app).get('/api' + designer + '/audio/' + conditional[0].voices.nico)
@@ -225,6 +243,11 @@ async function main() {
     await call('6', 'put', designer + '/questions/' + recorded.id, edit, 400);
     const edited = await call('6', 'put', designer + '/questions/' + recorded.id, { ...edit, text: recorded.text });
     assert.deepEqual(edited.voices, recorded.voices);
+    const removed = await call('6','put',designer + '/questions/' + recorded.id,
+      { ...edit, revision:4, text:recorded.text, audio:null });
+    assert.equal(removed.code,recorded.code);
+    assert.equal(removed.audioId,null);
+    assert.equal(removed.voices,undefined);
     await require('../server/services/evaluation-design.service').initializeQuestionBank();
     const audioCount = await setup.query("select count(*)::int as n from unicornio_question_audio where id=encode(digest(content,'sha256'),'hex')");
     assert.equal(audioCount.rows[0].n, 782);
@@ -238,6 +261,14 @@ async function main() {
     const voiced = await call('6', 'post', designer + '/processes', { ...draftBody, items }, 201);
     await call('6', 'post', designer + '/processes/' + voiced.id + '/publish', { revision: 1, approved: true });
     const published = (await call('6', 'get', '/questionnaire-definitions')).definitions.find((d) => d.id === 'process-' + voiced.id);
+    const compact = await call('6','get',designer + '/workspace?view=processes');
+    assert.equal(compact.processes.find((p) => p.id === draft.id).academicYearId, draftBody.academicYearId);
+    assert.deepEqual(compact.questions.filter((q) => q.id === recorded.id).map((q) => q.revision),[5,3]);
+    const catalog = await call('6','get','/questionnaire-definitions?view=summary');
+    assert.ok(catalog.definitions.some((d) => d.id === published.id));
+    assert.equal(catalog.families.find((f) => f.key === published.familyKey).shortLabel,published.shortTitle);
+    assert.equal(catalog.definitions.find((d) => d.id === published.id).academicYearId, draftBody.academicYearId);
+    assert.ok(catalog.definitions.every((d) => !d.questions));
     assert.deepEqual(published.questions[0].voices, recorded.voices);
     assert.equal(published.questions[0].required, true);
     for (const q of published.questions.slice(1)) {
@@ -274,6 +305,9 @@ async function main() {
     const centerName = (await setup.query('select name from unicornio_centers where id=$1', [centerId])).rows[0].name;
     const pendingPermission = {centerName, status:'PENDING', date:null};
     assert.deepEqual(await call('5','get',familyPermission), pendingPermission);
+    const familyBatch = '/enrollment/family/evaluation-permissions';
+    assert.deepEqual(await call('5','get',familyBatch), [{studentId:permit.studentId,...pendingPermission}]);
+    await call('6','get',familyBatch,undefined,403);
     await call('13','get',familyPermission,undefined,404);
     await call('6','get',familyPermission,undefined,403);
     await call('11','put','/enrollment/permission',permit,404);
@@ -543,6 +577,7 @@ async function main() {
     assert.ok((await call('5','get','/consents?studentId=' + tabletStudent)).consents.some((c) => c.status === 'ACCEPTED'));
     await call('1','patch',familyPath,{previousLinkedStudentIds:[tabletStudent,sibling],linkedStudentIds:[sibling]});
     await call('5','get',familyPermission,undefined,404);
+    assert.deepEqual((await call('5','get',familyBatch)).map((row) => row.studentId),[sibling]);
     assert.equal((await call(createdFamily.id,'get',familyPermission)).status, 'ACCEPTED');
     assert.deepEqual(await children(), [sibling]);
     await call('5','post','/notifications/' + siblingNotice + '/read', {});
@@ -566,12 +601,21 @@ async function main() {
     assert.equal((await setup.query("select count(*)::int as n from unicornio_questionnaire_audit_logs where entity_id=$1 and action='HELP_REQUESTED'",[ongoingAttempt])).rows[0].n,1);
     const transfer = { originCenter: sourceCenter.id, originGroup: group, centerId: targetCenter.id, groupId: targetGroup,
       revision: null, requestId: randomUUID(), date: today };
+    const oldRequest = randomUUID();
+    await setup.query(`insert into unicornio_consent_records
+      (id,student_id,family_user_id,center_id,legal_text_version_id,campaign_id,status,requested_by_user_id,created_at,updated_at)
+      values ($1,'3','5','center-1',$2,$3,'PENDING','4',now(),now())`,[oldRequest,legal.id,randomUUID()]);
+    const familySummary = async () => (await call('5','get','/auth/session')).user.context.children[0].requestSummary;
+    assert.ok((await familySummary()).pending > 0);
     await call('4', 'post', learnerPath + '/transfers', transfer, 404);
     await call('1', 'post', learnerPath + '/transfers', { ...transfer, groupId: group }, 404);
     await call('1', 'post', learnerPath + '/transfers', transfer, 201);
     await call('1', 'post', learnerPath + '/transfers', transfer, 201);
     await call('1', 'post', learnerPath + '/transfers', { ...transfer, requestId: randomUUID() }, 409);
     const moved = await call('9', 'get', learnerPath);
+    assert.equal((await familySummary()).pending,0);
+    assert.equal((await call('5','get','/consents/' + oldRequest)).consent.previousCenter,true);
+    for (const action of ['accept','reject']) await call('5','post','/consents/' + oldRequest + '/' + action,{},409);
     assert.deepEqual(await call('5','get',familyPermission), {centerName:targetCenter.name, status:'PENDING', date:null});
     await device(tabletB,'get','estado',undefined,403);
     assert.ok(!(await call('6', 'get', rosterPath)).some((r) => r.id === moved.id));

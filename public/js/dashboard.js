@@ -942,19 +942,12 @@ function renderDashboardWorkspace({ badge, title, intro, metrics, priority, acti
   refreshAppIcons(relationshipPanelBody);
 }
 
-async function renderFamilyRequests() {
+function renderFamilyRequests(children) {
   const notice = document.getElementById('family-requests');
-  try {
-    const { data } = await apiRequest('/consents');
-    const pending = data.consents.filter((c) => c.status === 'PENDING' && c.familyUserId === currentUser.id).length;
-    if (!pending) return;
-    notice.querySelector('span').textContent = pending === 1
-      ? 'Tienes una solicitud pendiente de respuesta.' : `Tienes ${pending} solicitudes pendientes de respuesta.`;
-  } catch (error) {
-    if (error.status === 401 || error.status === 403) throw error;
-    notice.querySelector('span').textContent = 'No se han podido consultar las solicitudes pendientes.';
-  }
-  notice.hidden = false;
+  const pending = children.reduce((sum, child) => sum + (child.requestSummary?.pending || 0), 0);
+  notice.hidden = !pending;
+  if (pending) notice.querySelector('span').textContent = pending === 1
+    ? 'Tienes una solicitud pendiente de respuesta.' : `Tienes ${pending} solicitudes pendientes de respuesta.`;
 }
 
 function updateFamilyListVisibility(list) {
@@ -974,11 +967,26 @@ async function renderFamilyPermissions(children) {
   updateFamilyListVisibility(list);
   document.getElementById('family-permissions').hidden = false;
   window.UnicornioAppLoading?.markPageReady();
+  const rows = Array.from(list.children);
+  let batch;
+  if (children.length > 1) {
+    try {
+      batch = await readFamilyEvaluationPermissions();
+    } catch (error) {
+      if (error.status && error.status < 500) throw error;
+      // Si falla la consulta conjunta, cada ficha puede recuperarse por separado.
+    }
+  }
   await Promise.all(children.map(async ({ linkedStudent }, index) => {
-    const row = list.children[index];
+    const row = rows[index];
     const badge = row.querySelector('.table-badge');
     try {
-      const permission = await readFamilyEvaluationPermission(linkedStudent.id);
+      if (batch && !batch.has(linkedStudent.id)) {
+        row.remove();
+        updateFamilyListVisibility(list);
+        return;
+      }
+      const permission = batch ? formatFamilyPermission(batch.get(linkedStudent.id)) : await readFamilyEvaluationPermission(linkedStudent.id);
       row.querySelector('small').textContent = permission.centerLabel;
       badge.className = permission.badgeClass;
       badge.textContent = permission.label;
@@ -1454,7 +1462,7 @@ async function doLogout() {
 }
 
 async function loadProfile() {
-  await sessionReady;
+  currentUser = await sessionReady;
   if (!getToken()) {
     window.location.replace('/login.html');
     return;
@@ -1462,8 +1470,6 @@ async function loadProfile() {
 
   try {
     resetTransientUiState();
-    const response = await apiRequest('/auth/me');
-    currentUser = response.data.user;
     if (profileNameElement) {
       profileNameElement.textContent = currentUser.name;
     }
@@ -1480,7 +1486,9 @@ async function loadProfile() {
     if (role === 'FAMILY') {
       dashboardRoleLabel.textContent = roleLabels.FAMILY;
       dashboardSubtitle.textContent = 'Selecciona a tu hijo o hija para ver su ficha.';
-      await Promise.all([renderFamilyPermissions(context?.children || []), renderFamilyRequests()]);
+      const children = context?.children || [];
+      renderFamilyRequests(children);
+      await renderFamilyPermissions(children);
       return;
     }
     const assignmentsResponse = await apiRequest(`/users/${currentUser.id}/assignments`);

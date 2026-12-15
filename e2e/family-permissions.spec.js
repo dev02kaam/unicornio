@@ -2,13 +2,23 @@ const { test, expect } = require('@playwright/test');
 
 test('Inicio muestra cada permiso y las solicitudes pendientes sin esperar a los demás hijos', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/api/auth/me', async (route) => {
+  let pending = true;
+  const redundantReads = [];
+  page.on('request', (req) => {
+    if (new URL(page.url()).pathname === '/dashboard.html' && ['/api/auth/me', '/api/consents'].includes(new URL(req.url()).pathname)) {
+      redundantReads.push(req.url());
+    }
+  });
+  await page.route('**/api/auth/session', async (route) => {
     const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
     const json = await response.json();
+    if (!pending) json.data.user.context.children[0].requestSummary.pending = 0;
     json.data.user.context.children.push({ linkedStudent: { id: '12', name: 'Segunda alumna' } });
     await route.fulfill({ response, json });
   });
   const slow = Promise.withResolvers();
+  await page.route('**/api/enrollment/family/evaluation-permissions', (route) => route.fulfill({ status:503, json:{} }));
   await page.route('**/students/12/evaluation-permission', async (route) => {
     await slow.promise;
     await route.fulfill({ status: 503, json: {} });
@@ -37,19 +47,19 @@ test('Inicio muestra cada permiso y las solicitudes pendientes sin esperar a los
   await expect(page.locator('[data-accept-consent]').first()).toBeVisible();
   await expect(page.locator('[data-reject-consent]').first()).toBeVisible();
 
-  await page.route('**/api/consents', (route) => route.fulfill({ json: { data: { consents: [] } } }));
-  await page.route('**/students/3/evaluation-permission', (route) => route.fulfill({
-    json: { data: { status: 'REVOKED', centerName: 'Colegio de prueba', date: '2025-02-01' } },
+  pending = false;
+  await page.route('**/api/enrollment/family/evaluation-permissions', (route) => route.fulfill({
+    json: { data: [{ studentId:'3', status: 'REVOKED', centerName: 'Colegio de prueba', date: '2025-02-01' }] },
   }));
-  await page.route('**/students/12/evaluation-permission', (route) => route.fulfill({ status: 404, json: {} }));
   await page.goto('/dashboard.html');
   await expect(first).toContainText('Revocado');
   await expect(second).toHaveCount(0);
   await expect(page.locator('#family-requests')).toBeHidden();
   await expect(page.locator('#family-permissions-empty')).toBeHidden();
 
-  await page.route('**/students/3/evaluation-permission', (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route('**/api/enrollment/family/evaluation-permissions', (route) => route.fulfill({ json: { data:[] } }));
   await page.reload();
   await expect(page.locator('#family-permissions-empty')).toBeVisible();
   await expect(page.locator('#family-permission-list')).toBeHidden();
+  expect(redundantReads).toEqual([]);
 });

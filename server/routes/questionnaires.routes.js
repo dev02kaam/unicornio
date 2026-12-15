@@ -39,12 +39,16 @@ const {
   markNotificationReadController,
 } = require('../controllers/questionnaires.controller');
 
+const questionnaireCatalogRouter = express.Router();
+questionnaireCatalogRouter.use('/evaluation-design', authMiddleware, require('./evaluation-design.routes').evaluationDesignRouter);
+questionnaireCatalogRouter.get('/questionnaire-definitions', authMiddleware,
+  (req, res, next) => req.query.view === 'summary' ? next() : questionnaireContextMiddleware(req, res, next),
+  listDefinitionsController);
+
 const questionnairesRouter = express.Router();
 questionnairesRouter.use(authMiddleware);
 questionnairesRouter.use(questionnaireContextMiddleware);
-questionnairesRouter.use('/evaluation-design', require('./evaluation-design.routes').evaluationDesignRouter);
 
-questionnairesRouter.get('/questionnaire-definitions', listDefinitionsController);
 questionnairesRouter.get('/questionnaire-campaigns', listCampaignsController);
 questionnairesRouter.post('/questionnaire-campaigns', validateRequest({ body: campaignCreateBodySchema }), createCampaignController);
 questionnairesRouter.get('/questionnaire-campaigns/:campaignId/monitor', validateRequest({ params: campaignIdParamsSchema }), getCampaignMonitorController);
@@ -73,4 +77,4 @@ questionnairesRouter.post(
 questionnairesRouter.get('/notifications', listNotificationsController);
 questionnairesRouter.post('/notifications/:notificationId/read', validateRequest({ params: notificationIdParamsSchema, body: emptyBodySchema }), markNotificationReadController);
 
-module.exports = { questionnairesRouter };
+module.exports = { questionnairesRouter, questionnaireCatalogRouter };

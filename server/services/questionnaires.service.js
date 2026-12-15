@@ -300,7 +300,11 @@ async function initializeQuestionnaireModule() {
     return;
   }
 
+  const installed = await database.query('select id from unicornio_questionnaire_versions where id=any($1::text[])',
+    [questionnaireVersions.map((d) => d.id)]);
+  const existing = new Set(installed.rows.map((row) => row.id));
   for (const definition of questionnaireVersions) {
+    if (existing.has(definition.id)) continue;
     const sourceHash = calculateDefinitionHash(definition);
     await database.query(
       `insert into unicornio_questionnaire_versions (
@@ -337,16 +341,23 @@ function processFamily(definition) {
     description: definition.term ? `${definition.academicYear} · Trimestre ${definition.term}` : '' };
 }
 
-async function listQuestionnaireDefinitions(currentUser) {
+async function listQuestionnaireDefinitions(currentUser, { summary = false } = {}) {
   ensureQuestionnairePilotAvailable();
   assertRole(currentUser, ['PROFESSIONAL', 'ADMIN', 'SCHOOL']);
+  const columns = summary ? 'v.id, v.family_key, v.title, v.short_title, v.age_min, v.age_max, v.status' : 'v.*';
+  const yearKey = summary && env.appProfile === 'production' ? 'y.public_id::text' : 'coalesce(y.legacy_id,y.public_id::text)';
   const result = await database.query(
-    `select v.*, coalesce(y.legacy_id,y.public_id::text) as year_key, y.name as year_label, p.term
+    `select ${columns}, ${yearKey} as year_key, y.name as year_label, p.term
      from unicornio_questionnaire_versions v left join unicornio_evaluation_processes p on p.published_id=v.id
      left join unicornio_academic_years y on y.id=p.academic_year_id
      where v.status in ('EXPERIMENTAL','PUBLISHED') order by v.family_key, v.age_min`,
   );
-  const definitions = result.rows.map((row) => publicDefinition(mapDefinitionRow(row, { includeScoring: false })));
+  const definitions = result.rows.map((row) => {
+    const definition = mapDefinitionRow(row, { includeScoring: false });
+    if (!summary) return publicDefinition(definition);
+    const { id, familyKey, title, shortTitle, ageMin, ageMax, academicYearId, academicYear, term, status } = definition;
+    return { id, familyKey, title, shortTitle, ageMin, ageMax, academicYearId, academicYear, term, status };
+  });
   return {
     families: [...questionnaireFamilies, ...definitions.filter((d) => d.status === 'PUBLISHED').map(processFamily)],
     definitions,

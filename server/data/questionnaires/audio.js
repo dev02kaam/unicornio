@@ -5,9 +5,11 @@ const { createHash } = require('node:crypto');
 async function loadQuestionAudio(client, directory, manifest) {
   const assets = Object.entries(manifest).flatMap(([code, voices]) =>
     Object.entries(voices).map(([voice, id]) => ({ id, filename: code + '_' + voice.toUpperCase() + '.mp3' })));
-  const result = await client.query('select id from unicornio_question_audio where id=any($1::text[])', [assets.map((a) => a.id)]);
-  const existing = new Set(result.rows.map((row) => row.id));
-  const missing = assets.filter((a) => !existing.has(a.id));
+  const result = await client.query(`select id from unnest($1::text[]) asset(id)
+    where not exists (select 1 from unicornio_question_audio a where a.id=asset.id)`, [assets.map((a) => a.id)]);
+  if (!result.rowCount) return;
+  const wanted = new Set(result.rows.map((row) => row.id));
+  const missing = assets.filter((a) => wanted.has(a.id));
   // Limit memory and database round trips during the first import.
   const batchSize = 32;
   for (let i = 0; i < missing.length; i += batchSize) {

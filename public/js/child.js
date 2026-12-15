@@ -157,10 +157,6 @@ function buildConsentSummary(consents, studentId) {
     total: relevant.length,
     pending: relevant.filter((consent) => consent.status === 'PENDING').length,
     accepted: relevant.filter((consent) => consent.status === 'ACCEPTED').length,
-    rejected: relevant.filter((consent) => consent.status === 'REJECTED').length,
-    revoked: relevant.filter((consent) => consent.status === 'REVOKED').length,
-    expired: relevant.filter((consent) => consent.status === 'EXPIRED').length,
-    list: relevant,
   };
 }
 
@@ -175,7 +171,7 @@ function renderConsents(consentSummary, role) {
   }
   if (childConsentsPending) childConsentsPending.textContent = String(consentSummary.pending);
   if (childConsentsAccepted) childConsentsAccepted.textContent = String(consentSummary.accepted);
-  if (childConsentsOther) childConsentsOther.textContent = String(consentSummary.rejected + consentSummary.revoked + consentSummary.expired);
+  if (childConsentsOther) childConsentsOther.textContent = String(consentSummary.total - consentSummary.pending - consentSummary.accepted);
 
   if (isStudent) {
     const cards = document.querySelectorAll('.child-consent-summary .dashboard-quickcard');
@@ -324,8 +320,7 @@ async function doLogout() {
 }
 
 async function loadProfile() {
-  const response = await apiRequest('/auth/me');
-  const currentUser = response.data.user;
+  const currentUser = await sessionReady;
   const role = String(currentUser.role || '').toUpperCase();
 
   if (!['FAMILY', 'STUDENT'].includes(role)) {
@@ -445,11 +440,11 @@ async function loadProfile() {
 
   const [assignmentsResponse, consentsResponse] = await Promise.all([
     apiRequest(`/users/${targetStudent.id}/assignments`),
-    apiRequest('/consents?studentId=' + encodeURIComponent(targetStudent.id)),
+    role === 'STUDENT' ? apiRequest('/consents?studentId=' + encodeURIComponent(targetStudent.id)) : null,
     role === 'FAMILY' ? loadFamilyPermission(targetStudent.id) : null,
   ]);
 
-  const consentSummary = buildConsentSummary(consentsResponse.data.consents || [], targetStudent.id);
+  const consentSummary = role === 'FAMILY' ? context.requestSummary : buildConsentSummary(consentsResponse.data.consents || [], targetStudent.id);
   renderAssignments(assignmentsResponse.data, context, role);
   renderConsents(consentSummary, role);
 

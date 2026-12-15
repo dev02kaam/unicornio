@@ -1,3 +1,5 @@
+const { isCatalogAudioRevision } = require('../data/questionnaires/specific');
+
 // Each aggregate is built from whole groups. A hidden group must also be hidden
 // in every enclosing total, otherwise subtracting two reports could reveal it.
 const minimumStudents = 5;
@@ -39,8 +41,16 @@ function cell(term, kind, groups, individual) {
     ...(individual && kind === 'SCORE' ? { label: answerLabel } : {}) };
 }
 
+// Only the catalog's v2 -> v3 voice addition can be equivalent across revisions.
+// Compare the published wording, response scale, scores and alert rules as well.
+function comparisonKey(q, alerts) {
+  if (!isCatalogAudioRevision(q)) return JSON.stringify([q.bankId, q.revision]);
+  return JSON.stringify([q.bankId, 'catalog', q.type, q.required, q.stage, q.category, q.text,
+    q.options.map((o) => [o.value, o.label, o.points]), alerts.get(q.number) || []]);
+}
+
 // Attempts arrive in chronological order. Within a term each learner contributes
-// their last recorded answer per revision, independently of the selected territory.
+// their last recorded answer per comparable question, independently of territory.
 function compareQuarters(definitions, attempts, groups, individual = false) {
   const questions = new Map();
   const processes = new Map();
@@ -49,15 +59,24 @@ function compareQuarters(definitions, attempts, groups, individual = false) {
     const term = def.term - 1;
     const byNumber = new Map();
     const keys = [];
+    const alerts = new Map();
+    for (const rule of def.alerts || []) {
+      for (const number of rule.questionNumbers) {
+        if (!alerts.has(number)) alerts.set(number, []);
+        alerts.get(number).push([rule.value, rule.severity]);
+      }
+    }
     for (const q of def.questions) {
-      const key = JSON.stringify([q.bankId, q.revision]);
+      const key = comparisonKey(q, alerts);
       keys.push(key);
       if (!questions.has(key)) {
         const row = measure(q.text, q.options.some((o) => Number.isFinite(o.points)) ? 'SCORE' : 'CHOICE', q.revision);
         row.bankId = q.bankId;
+        row.revisions = new Set();
         questions.set(key, row);
       }
       const row = questions.get(key);
+      if (groups.has(def.group_id)) row.revisions.add(q.revision);
       row.terms[term].groups.add(def.group_id);
       byNumber.set(q.number, { row, options: q.options });
     }
@@ -73,7 +92,12 @@ function compareQuarters(definitions, attempts, groups, individual = false) {
     const total = processes.get(signature);
     total.terms[term].groups.add(def.group_id);
     // Use a title from this territory when equivalent questionnaires have different names.
-    if (groups.has(def.group_id)) total.titles.add(def.title);
+    if (groups.has(def.group_id)) {
+      total.titles.add(def.title);
+      const revisions = JSON.stringify(def.questions.map((q) => [q.bankId, q.revision]).sort());
+      total.firstRevisions ??= revisions;
+      if (total.firstRevisions !== revisions) total.audioOnlyChange = true;
+    }
     byVersion.set(def.version_id, { term, byNumber, total });
   }
   for (const attempt of attempts) {
@@ -88,8 +112,11 @@ function compareQuarters(definitions, attempts, groups, individual = false) {
     if (Number.isFinite(attempt.total)) set(def.total, attempt.total);
   }
   function visible(rows) {
-    return [...rows.values()].map(({ title, titles, revision, kind, terms, bankId, composition }) => ({
-      title: titles ? [...titles].sort().join(' / ') : title, revision, kind, series: bankId || composition,
+    return [...rows.values()].map(({ title, titles, revisions, revision, kind, terms, bankId, composition, audioOnlyChange }) => ({
+      title: titles ? [...titles].sort().join(' / ') : title, kind, series: bankId || composition,
+      revision: revisions?.size ? Math.min(...revisions) : revision,
+      ...(revisions?.size > 1 ? { revisions:[...revisions].sort(), audioOnlyChange:true } : {}),
+      ...(audioOnlyChange ? { audioOnlyChange:true } : {}),
       terms: terms.map((t) => cell(t, kind, groups, individual)),
     })).filter((row) => row.terms.some((t) => t.status !== 'UNAVAILABLE'));
   }
