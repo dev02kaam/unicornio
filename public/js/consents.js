@@ -235,7 +235,7 @@ function renderConsents(consentList) {
   if (!consentList.length) {
     consentsList.innerHTML = `
       <article class="empty-state">
-        <strong>${isProfessionalRole() ? 'Sin consentimientos visibles todavía' : 'Sin consentimientos disponibles'}</strong>
+        <strong>${isFamilyRole() ? 'Sin solicitudes anteriores' : isProfessionalRole() ? 'Sin consentimientos visibles todavía' : 'Sin consentimientos disponibles'}</strong>
         <span>${isProfessionalRole()
           ? 'Cuando tu centro tenga solicitudes o estados disponibles, podrás consultarlos aquí en modo lectura.'
           : 'No hay solicitudes visibles para tu cuenta.'}</span>
@@ -277,6 +277,12 @@ async function loadConsents() {
 
 function configureFamilyFilter() {
   if (!isFamilyRole()) return;
+  document.title = 'Historial de solicitudes | Proyecto Unicornio';
+  document.querySelector('.hero-copy > .badge').hidden = true;
+  document.querySelector('.hero-copy h1').textContent = 'Historial de solicitudes';
+  document.querySelector('.hero-copy > p').textContent = 'Aquí puedes revisar las solicitudes anteriores. La autorización vigente de cada hijo se consulta en Inicio o en su ficha.';
+  document.querySelector('.consent-list-card h2').textContent = 'Solicitudes anteriores';
+  document.querySelector('#consents-count-accepted + p').textContent = 'Solicitudes que ya se aceptaron.';
   const children = currentUser.context?.children || [];
   const requested = new URLSearchParams(location.search).get('alumno');
   const select = document.getElementById('consent-child');

@@ -200,20 +200,16 @@ async function loadFamilyPermission(studentId) {
   const detail = document.getElementById('evaluation-permission-detail');
   panel.hidden = false;
   try {
-    const {data} = await apiRequest('/enrollment/students/' + encodeURIComponent(studentId) + '/evaluation-permission');
-    const {status, date, centerName} = data;
-    document.getElementById('evaluation-permission-center').textContent = centerName || 'Sin centro activo asignado';
+    const {status, date, centerName, centerLabel, label, badgeClass} = await readFamilyEvaluationPermission(studentId);
+    document.getElementById('evaluation-permission-center').textContent = centerLabel;
     document.getElementById('evaluation-permission-contact').hidden = !centerName;
+    badge.textContent = label;
+    badge.className = badgeClass;
     if (status === 'ACCEPTED') {
-      badge.textContent = 'Autorizado';
-      badge.classList.add('consent-badge--success');
       detail.textContent = 'Puede participar en las evaluaciones de este centro. Autorización vigente desde el ' + formatDateOnly(date) + '.';
     } else if (status === 'REVOKED') {
-      badge.textContent = 'Revocado';
-      badge.classList.add('consent-badge--danger');
       detail.textContent = 'La autorización se retiró el ' + formatDateOnly(date) + '. Desde esa fecha no puede iniciar nuevas evaluaciones.';
     } else {
-      badge.textContent = 'Pendiente de verificar';
       detail.textContent = centerName
         ? 'El centro aún no ha registrado una autorización vigente. Hasta entonces, no puede participar.'
         : 'Cuando se asigne un centro, aquí aparecerá su autorización para participar en las evaluaciones.';

@@ -2941,6 +2941,39 @@ th {
   color: #5c488e;
 }
 
+.family-permission-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.family-permission-list li + li {
+  border-top: 1px solid #dfd9ed;
+}
+
+.family-permission-list a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 16px 4px;
+  color: inherit;
+}
+
+.family-permission-list a > span:first-child {
+  display: grid;
+  flex: 1 1 14rem;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.family-permission-list a strong {
+  color: #49358a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .dashboard-workspace {
   overflow: hidden;
   border: 1px solid #dfd9ed;

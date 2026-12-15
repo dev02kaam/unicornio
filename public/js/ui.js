@@ -289,7 +289,7 @@ const roleNavigationItems = {
   FAMILY: [
     { label: 'Inicio', href: '/dashboard.html', icon: 'dashboard' },
     { label: 'Mis hijos', href: '/child.html', icon: 'child' },
-    { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
+    { label: 'Historial de solicitudes', href: '/consents.html', icon: 'consent' },
     { label: 'Notificaciones', href: '/notifications.html', icon: 'notifications' },
   ],
   STUDENT: [

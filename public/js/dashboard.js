@@ -218,7 +218,7 @@ function renderDashboardQuickActions(role) {
   } else if (normalizedRole === 'FAMILY') {
     actions.push(
       { label: 'Mis hijos', href: '/child.html', icon: 'child' },
-      { label: 'Consentimientos', href: '/consents.html', icon: 'consent' },
+      { label: 'Historial de solicitudes', href: '/consents.html', icon: 'consent' },
       { label: 'Notificaciones', href: '/notifications.html', icon: 'profile' },
     );
   } else if (normalizedRole === 'STUDENT') {
@@ -942,26 +942,33 @@ function renderDashboardWorkspace({ badge, title, intro, metrics, priority, acti
   refreshAppIcons(relationshipPanelBody);
 }
 
-function getDashboardRelationshipContext(role, context, consentSummary = null) {
-  const normalizedRole = String(role || '').toUpperCase();
+async function renderFamilyPermissions(children) {
+  const rows = await Promise.all(children.map(async ({ linkedStudent, center }) => {
+    let permission;
+    try {
+      permission = await readFamilyEvaluationPermission(linkedStudent.id);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+      if (error.status === 404) return '';
+      permission = { centerLabel: center?.name || '', label: 'Consulta no disponible', badgeClass: 'table-badge consent-badge--muted' };
+    }
 
-  if (normalizedRole === 'FAMILY') {
-    return {
-      badge: 'Familia',
-      title: 'Resumen familiar',
-      subject: context?.linkedStudent || null,
-      summaryTag: 'Resumen breve',
-      note: 'Consulta el perfil vinculado y el estado de sus autorizaciones.',
-      highlights: [
-        { label: 'Hijos vinculados', value: context?.children?.length || 0 },
-        { label: 'Pendientes', value: consentSummary ? String(consentSummary.pending) : '0' },
-      ],
-      primaryActionLabel: 'Abrir perfil',
-      primaryActionHref: '/child.html',
-      secondaryActionLabel: 'Ver consentimientos',
-      secondaryActionHref: '/consents.html',
-    };
-  }
+    return `<li><a href="/child.html?alumno=${encodeURIComponent(linkedStudent.id)}">
+      <span><strong>${escapeDashboardMarkup(linkedStudent.name)}</strong><small>${escapeDashboardMarkup(permission.centerLabel)}</small></span>
+      <span class="${permission.badgeClass}">${escapeDashboardMarkup(permission.label)}</span>
+    </a></li>`;
+  }));
+  const list = document.getElementById('family-permission-list');
+  list.innerHTML = rows.join('');
+  const hasChildren = list.childElementCount > 0;
+  list.hidden = !hasChildren;
+  dashboardSubtitle.hidden = !hasChildren;
+  document.getElementById('family-permissions-empty').hidden = hasChildren;
+  document.getElementById('family-permissions').hidden = false;
+}
+
+function getDashboardRelationshipContext(role, context) {
+  const normalizedRole = String(role || '').toUpperCase();
 
   if (normalizedRole === 'STUDENT') {
     return {
@@ -1013,12 +1020,12 @@ function renderModuleSummary({ badge, title, cards }) {
   setPanelVisible(relationshipPanel, true, 'block');
 }
 
-function renderDashboardRelationshipPanel(role, context, consentSummary = null) {
+function renderDashboardRelationshipPanel(role, context) {
   if (!relationshipPanel || !relationshipPanelBody) {
     return;
   }
 
-  const config = getDashboardRelationshipContext(role, context, consentSummary);
+  const config = getDashboardRelationshipContext(role, context);
   if (!config) {
     setPanelVisible(relationshipPanel, false);
     return;
@@ -1029,36 +1036,6 @@ function renderDashboardRelationshipPanel(role, context, consentSummary = null) 
   }
   if (relationshipPanelTitle) {
     relationshipPanelTitle.textContent = config.title;
-  }
-  if (String(role || '').toUpperCase() === 'FAMILY') {
-    const pending = consentSummary?.pending || 0;
-    const pendingText = pending === 1 ? '1 pendiente' : `${pending} pendientes`;
-    relationshipPanelBody.innerHTML = `
-      <div class="family-dashboard-grid">
-        <article class="dashboard-quickcard family-module-card">
-          <div class="module-card__header">
-            ${getAppIcon('child', 'module-card-icon')}
-            <span class="quickcard-label">Mis hijos</span>
-          </div>
-          ${(context?.children || []).map(({ linkedStudent, group }) =>
-            `<a href="/child.html?alumno=${encodeURIComponent(linkedStudent.id)}">${escapeDashboardMarkup(linkedStudent.name)}${group ? ' · ' + escapeDashboardMarkup(group.name) : ''}</a>`
-          ).join('') || '<p>Todavía no hay hijos vinculados a esta cuenta.</p>'}
-        </article>
-
-        <article class="dashboard-quickcard family-module-card ${pending > 0 ? 'family-module-card--pending' : ''}">
-          <div class="module-card__header">
-            ${getAppIcon('consent', 'module-card-icon')}
-            <span class="quickcard-label">Consentimientos</span>
-          </div>
-          <strong>${escapeDashboardMarkup(pendingText)}</strong>
-          <p class="quickcard-email">Solicitudes familiares que necesitan revisión.</p>
-          <a class="button secondary" href="/consents.html">Revisar</a>
-        </article>
-      </div>
-    `;
-    refreshAppIcons(relationshipPanelBody);
-    setPanelVisible(relationshipPanel, true, 'block');
-    return;
   }
 
   relationshipPanelBody.innerHTML = `
@@ -1190,26 +1167,6 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
         { label: 'Territorio', description: 'Mis grupos y sus permisos', href: '/territorio.html', icon: 'territory' },
       ],
     },
-    FAMILY: {
-      badge: 'Familia',
-      title: 'Acompañamiento familiar',
-      intro: context?.children?.length ? 'Consulta la ficha y los permisos de cada hijo.' : 'El centro puede vincular los hijos a tu cuenta.',
-      metrics: [
-        { label: 'Hijos vinculados', value: context?.children?.length || 0 },
-        { label: 'Aceptados', value: consentSummary.accepted || 0 },
-        { label: 'Pendientes', value: pending },
-      ],
-      priority: defaultPriority,
-      actions: [
-        ...(context?.children || []).map(({ linkedStudent, group, center }) => ({
-          label: linkedStudent.name,
-          description: [group?.name, center?.name].filter(Boolean).join(' · ') || 'Ver ficha',
-          href: '/child.html?alumno=' + encodeURIComponent(linkedStudent.id),
-          icon: 'child',
-        })),
-        { label: 'Consentimientos', description: 'Responder solicitudes', href: '/consents.html', icon: 'consent' },
-      ],
-    },
     STUDENT: {
       badge: 'Para ti',
       title: 'Tu mapa de hoy',
@@ -1235,7 +1192,7 @@ function renderRoleDashboardSummary(role, context, assignments, options = {}) {
     return;
   }
 
-  renderDashboardRelationshipPanel(role, context, consentSummary);
+  renderDashboardRelationshipPanel(role, context);
 }
 
 async function openUserDetail(userId) {
@@ -1492,6 +1449,12 @@ async function loadProfile() {
       const firstName = String(currentUser.name || '').split(' ')[0] || 'de nuevo';
       dashboardWelcome.textContent = role === 'STUDENT' ? `¡Hola, ${firstName}!` : `Hola, ${firstName}`;
     }
+    if (role === 'FAMILY') {
+      dashboardRoleLabel.textContent = roleLabels.FAMILY;
+      dashboardSubtitle.textContent = 'Selecciona a tu hijo o hija para ver su ficha.';
+      await renderFamilyPermissions(context?.children || []);
+      return;
+    }
     const assignmentsResponse = await apiRequest(`/users/${currentUser.id}/assignments`);
     const assignments = assignmentsResponse.data;
     let consentSummary = null;
@@ -1500,7 +1463,7 @@ async function loadProfile() {
     if (role === 'STUDENT') {
       const consentsResponse = await apiRequest('/consents');
       consentSummary = buildConsentSummary(consentsResponse.data.consents || [], currentUser.id);
-    } else if (['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL', 'FAMILY'].includes(role)) {
+    } else if (['ADMIN', 'SCHOOL', 'TEACHER', 'PROFESSIONAL'].includes(role)) {
       const consentsResponse = await apiRequest('/consents');
       consentSummary = summarizeConsentList(consentsResponse.data.consents || []);
     }
@@ -1710,7 +1673,11 @@ if (refreshUsersButton) {
 
 createUserRoleSelect?.addEventListener('change', updateCreateUserFieldVisibility);
 
-window.addEventListener('pageshow', async () => {
+window.addEventListener('pageshow', async (event) => {
+  if (event.persisted && getTokenRole() === 'FAMILY') {
+    window.location.reload();
+    return;
+  }
   await sessionReady;
   if (!getToken()) {
     document.body.classList.add('auth-pending');
