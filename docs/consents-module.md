@@ -1,98 +1,33 @@
-# Modulo de consentimientos familiares
+# Autorizaciones de evaluación y consentimientos familiares
 
-Este modulo prepara la capa tecnica para que, en fases posteriores, un estudiante solo pueda participar en cuestionarios si existe un consentimiento familiar valido.
+## Permiso externo por alumno y centro
 
-## Que incluye
+Las campañas nuevas usan la autorización externa. Un profesional de un grupo asignado o un administrador registra los cambios en `/altas.html`. El centro, el estado, la fecha y la referencia de la evidencia permiten comprobar la autorización. La procedencia se guarda con el cambio y por defecto es «Centro». El formato definitivo de intercambio con el cliente sigue pendiente de confirmación.
 
-- Modelo de consentimiento.
-- Versiones de texto legal demo.
-- Auditoria basica de acciones sensibles.
-- Servicio para comprobar si un estudiante tiene consentimiento valido.
-- API para familias, administracion, escuela, profesionales y estudiantes.
-- Pantallas demo para revisar consentimiento y texto legal provisional.
+| Estado | Efecto para la evaluación |
+| --- | --- |
+| `PENDING` | Falta una autorización registrada. El alumno queda fuera del reparto de tabletas. |
+| `ACCEPTED` | El alumno puede participar si le corresponde una versión por edad, pertenece al grupo y cumple las condiciones de la sesión. |
+| `REVOKED` | Se interrumpen las asignaciones activas afectadas. Una nueva autorización requiere registro manual y otra referencia de evidencia. |
 
-## Que no incluye
+La importación CSV tiene vista previa y confirmación. Las modificaciones manuales comprueban la revisión vigente y la fecha. `unicornio_external_permissions` conserva el estado actual y `unicornio_external_permission_history` registra los cambios. La familia ve el estado, el centro y la fecha por cada hijo vinculado. La evidencia queda fuera de esta consulta.
 
-- Cuestionarios.
-- Respuestas.
-- Scoring.
-- Alertas clinicas.
-- Estadisticas clinicas.
-- Informes.
-- Logica sanitaria o psicologica.
-- Texto legal definitivo.
+### API de evaluación
 
-## Relacion familia-estudiante reutilizada
+- `GET /api/enrollment/family/evaluation-permissions` y `GET /api/enrollment/students/:id/evaluation-permission` permiten a la familia consultar sus vínculos activos.
+- `GET /api/enrollment/groups/:id` y `GET /api/enrollment/groups/:id/students/:student/history` permiten revisar el grupo y el historial dentro del ámbito autorizado.
+- `POST /api/enrollment/preview` y `POST /api/enrollment/confirm` procesan los archivos de altas.
+- `PUT /api/enrollment/permission` registra una autorización o una revocación.
 
-La relacion ya existente se reutiliza mediante `linkedStudentId` en el usuario con rol `FAMILY`.
+## Solicitudes de consentimiento en la aplicación
 
-No se ha creado una tabla nueva de vinculacion familiar.
+Las solicitudes vinculadas a textos legales mantienen su propio historial. En las campañas anteriores a la migración 020 puede seguir aplicándose el consentimiento de campaña cuando falta un permiso externo. Una solicitud general aceptada no habilita por sí sola una evaluación nueva.
 
-La validacion de permisos familiares comprueba:
+En producción, `unicornio_family_links` admite varios hijos por familia y varios tutores por alumno. Al consultar una ficha se comprueban el vínculo y las cuentas activas. Al cambiar de centro, las solicitudes pendientes del anterior se conservan en el historial de solo lectura y el permiso externo se consulta en el centro actual.
 
-- que el usuario tenga rol `FAMILY`;
-- que `linkedStudentId` apunte al estudiante correcto;
-- que el consentimiento pertenezca a esa familia y a ese estudiante.
+Los estados de las solicitudes son `PENDING`, `ACCEPTED`, `REJECTED`, `REVOKED` y `EXPIRED`. Las familias gestionan sus propias solicitudes. El administrador gestiona las versiones de textos legales. Los textos de demo son provisionales.
 
-## Modelos añadidos
-
-### Consent
-
-- `id`
-- `studentId`
-- `familyUserId`
-- `centerId`
-- `legalTextVersionId`
-- `status`
-- `requestedByUserId`
-- `acceptedAt`
-- `rejectedAt`
-- `revokedAt`
-- `expiresAt`
-- `revocationReason`
-- `createdAt`
-- `updatedAt`
-
-### LegalTextVersion
-
-- `id`
-- `version`
-- `title`
-- `content`
-- `isActive`
-- `effectiveFrom`
-- `effectiveTo`
-- `createdAt`
-- `updatedAt`
-
-### ConsentAuditLog
-
-- `id`
-- `consentId`
-- `action`
-- `performedByUserId`
-- `previousStatus`
-- `newStatus`
-- `metadata`
-- `createdAt`
-
-## Estados de consentimiento
-
-- `PENDING`
-- `ACCEPTED`
-- `REJECTED`
-- `REVOKED`
-- `EXPIRED`
-
-## Permisos
-
-- `ADMIN`: puede listar, consultar, crear solicitudes, caducar, consultar auditoria y gestionar textos legales.
-- `SCHOOL`: puede ver consentimientos de su centro y crear solicitudes para estudiantes de su centro.
-- `PROFESSIONAL`: puede consultar estado basico y verificar si un estudiante tiene consentimiento valido.
-- `FAMILY`: puede aceptar, rechazar y revocar consentimientos vinculados a sus estudiantes.
-- `STUDENT`: puede consultar su estado de forma limitada, sin modificar nada.
-
-## Endpoints
+### API de consentimientos y textos
 
 - `GET /api/consents`
 - `POST /api/consents`
@@ -109,74 +44,6 @@ La validacion de permisos familiares comprueba:
 - `POST /api/legal-text-versions/:id/activate`
 - `POST /api/legal-text-versions/:id/deactivate`
 
-## Servicio clave
+## Pruebas
 
-`hasValidConsent(studentId)` devuelve un objeto de estado tecnico para fases posteriores.
-
-Las versiones legales se pueden activar y desactivar desde la API y desde la interfaz demo de administracion.
-
-Ejemplo:
-
-```json
-{
-  "hasValidConsent": true,
-  "consentId": "consent-1",
-  "status": "ACCEPTED",
-  "legalTextVersionId": "legal-text-1",
-  "acceptedAt": "2026-06-01T10:00:00.000Z"
-}
-```
-
-Posibles motivos de ausencia de validez:
-
-- `NO_CONSENT_FOUND`
-- `NO_ACCEPTED_CONSENT`
-- `CONSENT_REVOKED`
-- `CONSENT_REJECTED`
-- `CONSENT_EXPIRED`
-- `STUDENT_NOT_FOUND`
-- `STUDENT_INACTIVE`
-
-## Datos demo
-
-Se han incluido datos demo para probar:
-
-- una version legal activa;
-- un consentimiento pendiente;
-- un consentimiento aceptado;
-- un consentimiento revocado.
-
-Usa usuarios demo existentes y dos nuevas cuentas demo:
-
-- `alumno2@unicornio.local`
-- `familia2@unicornio.local`
-- `schoolnorte@unicornio.local`
-- `profesor.norte@unicornio.local`
-- `profesional.norte@unicornio.local`
-- `alumno3@unicornio.local`
-- `familia3@unicornio.local`
-- `alumno4@unicornio.local`
-- `familia4@unicornio.local`
-
-## Consideraciones de proteccion de datos
-
-- Los textos legales son provisionales.
-- El contenido es de demo, no juridicamente definitivo.
-- La trazabilidad basica se conserva mediante auditoria.
-- Se minimiza la exposicion de datos al devolver solo el contexto necesario.
-- No se deben usar datos reales de menores en este entorno.
-
-## Como probarlo
-
-1. Ejecuta `npm install`.
-2. Ejecuta `npm run dev`.
-3. Entra con una cuenta demo.
-4. Abre `/consents.html` o `/legal.html`.
-5. Consulta el estado de un estudiante con consentimiento demo.
-
-## Proximos pasos
-
-- Persistencia real.
-- Renovacion por cambio de version legal.
-- Flujo de solicitud de consentimiento mas guiado.
-- Integracion futura con cuestionarios y autorizacion de participacion.
+En una demo aislada, `test/browser/enrollment.py` cubre importación y revocación. `family-siblings.py` comprueba varios tutores, la retirada del vínculo y los traslados. `questionnaire-smoke.py` verifica que la familia puede consultar el permiso y recibir un aviso de ayuda sin tener que aceptar una solicitud nueva por campaña. Véase la [lista de comprobaciones](next-steps.md).

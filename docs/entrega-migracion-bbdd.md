@@ -1,88 +1,55 @@
-# Entrega al responsable de BBDD
+# Entrega de PostgreSQL · Proyecto Unicornio
 
-## Mensaje para reenviar
+El paquete `entrega-migracion-bbdd-001-023.zip` contiene el esquema y los cambios de datos de las 23 migraciones. Se puede partir de una base vacía o de un historial consecutivo y conocido, incluidas las versiones 009 y 014. El destino es `023-family-access`.
 
-Te envio el paquete `entrega-migracion-bbdd.zip` de Proyecto Unicornio. Contiene el ejecutor oficial y las migraciones PostgreSQL `001` a `009`. El ejecutor consulta `unicornio_migrations`, omite las versiones ya aplicadas y ejecuta cada nueva migracion en su propia transaccion.
+Para el equipo de BBDD basta este ZIP. Los paquetes anteriores 001–009 y 015–023 son históricos. Entre ambos faltaban las migraciones 010–014. Evita encadenarlos.
 
-Antes de ejecutarlo en produccion:
+## Antes de cambiar la base
 
-1. Ejecuta `docs/preflight-migracion-bbdd.sql` y conserva la salida sin datos personales ni credenciales.
-2. Confirma PostgreSQL 17 o una version compatible, una copia restaurable y una ventana sin escrituras de la aplicacion.
-3. Usa un rol DDL separado del rol de aplicacion, propietario de los objetos existentes o miembro de sus roles propietarios, con `CREATE` en el esquema y permiso para instalar `pgcrypto` si aun no existe.
-4. Confirma por separado los grants del rol de aplicacion. El paquete no crea roles, contrasenas ni secretos.
-5. Ejecuta primero contra una restauracion o staging y valida el resultado con `docs/postcheck-migracion-bbdd.sql`.
+1. Ensaya primero en una restauración aislada con PostgreSQL 17 o una versión compatible. Comprueba que se puede restaurar el respaldo. Reserva una ventana sin escrituras, despliegues ni otros procesos de migración.
+2. Descomprime el ZIP en una carpeta nueva. `SHA256SUMS` contiene la huella SHA-256 de cada archivo. Contrasta también la huella del ZIP con la proporcionada por el equipo de entrega.
+3. Ejecuta `docs/preflight-migracion-bbdd.sql` con el rol DDL. Comprueba base, esquema activo, propietarios, permisos de creación y disponibilidad de `pgcrypto`. El rol debe poder modificar los objetos existentes e instalar la extensión si falta.
+4. Si existe `unicornio_migrations`, consulta `SELECT id, applied_at FROM unicornio_migrations ORDER BY id` y contrasta el listado con `docs/postcheck-migracion-bbdd.sql`. Detente si hay huecos, versiones desconocidas o tablas de Unicornio sin historial. Revisa con el equipo cualquier dato de negocio en `unicornio_collections` antes de continuar.
+5. Comprueba los duplicados indicados al final del preflight antes de la 003 y resuelve cualquier exceso de administradores activos antes de la 009. La 006 revisa textos legales y datos sensibles heredados. Estima los tiempos y bloqueos con un volumen representativo.
 
-No ejecutes la semilla demo en produccion. Si la base actual guarda datos de negocio en `unicornio_collections`, o el postcheck informa filas con `needs_sensitive_reencryption = true`, detened la activacion y comunicad los contadores al equipo de aplicacion: esta entrega crea y actualiza el esquema, pero no transforma automaticamente esas filas heredadas en envelopes cifrados.
+## Elige una vía de ejecución
 
-## Contenido y alcance
+Ambas vías usan las migraciones de `server/migrations/index.js`. Ejecuta solo una y conserva los mensajes de la sesión sin datos personales ni secretos.
 
-- `server/migrations/001-questionnaire-pilot.js` a `009-emergency-admin.js`: DDL y backfills versionados.
-- `server/migrations/index.js`: orden, transacciones y registro en `unicornio_migrations`.
-- `scripts/migrate.js`: conexion exclusiva mediante `MIGRATION_DATABASE_URL`, TLS y limites de tiempo.
-- `docs/preflight-migracion-bbdd.sql`: inventario de solo lectura antes del cambio.
-- `docs/postcheck-migracion-bbdd.sql`: comprobaciones posteriores.
-- `package.json`, `package-lock.json` y `.node-version`: entorno reproducible con Node.js 24.
+### Opción A · pgAdmin o psql
 
-Las migraciones hacen lo siguiente:
+Con la sesión del rol DDL en la base y el esquema previstos, ejecuta completo `migracion-unicornio-001-023.sql` en la herramienta de consultas de pgAdmin. Con psql y la conexión ya configurada puedes usar el siguiente comando.
 
-- `001`-`003`: esquema del piloto de cuestionarios, transferencia de alertas e indices de idempotencia.
-- `004`: `pgcrypto`, identidad relacional, centros, grupos, asignaciones, vinculos familiares, invitaciones, consentimientos, sesiones, auditoria, UUID y RLS forzado.
-- `005`: propietario heredado de alertas y campos cifrados para notas.
-- `006`: marca datos sensibles heredados, calcula hashes legales y crea triggers de inmutabilidad.
-- `007`: ajusta el contexto de peticion y las politicas RLS.
-- `008`: contadores persistentes contra abuso.
-- `009`: limita a uno el administrador de emergencia activo.
-
-Esta entrega no incluye:
-
-- Creacion de la base, roles, contrasenas, grants o secretos.
-- Semillas o datos personales.
-- Conversión completa de datos heredados desde `unicornio_collections`.
-- Migraciones de bajada (`down`). La recuperacion es mediante backup/restauracion o una migracion correctiva revisada.
-
-## Riesgos que debe revisar BBDD
-
-- Las migraciones contienen `ALTER TABLE`, backfills, indices y cambios de RLS; pueden tomar bloqueos. Detener las escrituras durante la ventana.
-- La `003` puede fallar si ya hay duplicados en las claves que pasan a ser unicas.
-- La `006` recorre textos legales y filas sensibles existentes.
-- La `009` falla si ya hay mas de un usuario `ADMIN` activo.
-- El rol de aplicacion debe ser `NOBYPASSRLS`, no debe tener DDL y no debe poder actualizar o borrar auditoria.
-- El runner tiene `statement_timeout` de 60 segundos. Si el volumen real requiere mas, no se debe modificar o ejecutar SQL manualmente sin estimar primero el cambio y revisar una version controlada del runner.
-
-Cada migracion se confirma por separado. Si falla una version, esa version se revierte automaticamente, pero las anteriores que ya finalizaron permanecen registradas. Corregido el problema, volver a ejecutar el mismo comando reanuda desde la primera version pendiente.
-
-## Ejecucion
-
-Descomprime el ZIP, abre una terminal en su raiz e instala dependencias exactas:
-
-```powershell
-npm ci --omit=dev
+```sh
+psql -X -v ON_ERROR_STOP=1 -f migracion-unicornio-001-023.sql
 ```
 
-Inyecta las credenciales desde el gestor de secretos o el sistema de despliegue; no las envies por correo o chat. Ejemplo de nombres de variables en PowerShell:
+El SQL comprueba el historial, omite el tramo ya aplicado y agrupa todos los cambios pendientes en una transacción. Mantiene los bloqueos hasta el final. Si falla, revisa el primer error y ejecuta `ROLLBACK` si la sesión sigue en una transacción abortada. La última consulta debe indicar 23 migraciones en la base y el esquema previstos.
 
-```powershell
-$env:MIGRATION_DATABASE_URL = 'postgresql://ROL_DDL:SECRETO@HOST:5432/BASE'
-$env:DATABASE_URL = 'postgresql://ROL_APP:SECRETO@HOST:5432/BASE'
-$env:MIGRATION_DATABASE_SSL_MODE = 'verify-full'
-$env:MIGRATION_DATABASE_CA = '-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'
-npm run migrate
-```
+### Opción B · Ejecutor de la aplicación
 
-Para una base local aislada que no use TLS, establece exclusivamente en ese entorno:
+Desde la raíz del ZIP descomprimido, usa Node.js 24 e instala con `npm ci --omit=dev`. Inyecta `MIGRATION_DATABASE_URL` desde el gestor de secretos con un rol DDL separado del rol de `DATABASE_URL`. Conserva `MIGRATION_DATABASE_SSL_MODE=verify-full` y configura `MIGRATION_DATABASE_CA` cuando la CA sea privada. El modo `disable` queda reservado a pruebas locales aisladas sin TLS.
 
-```powershell
-$env:MIGRATION_DATABASE_SSL_MODE = 'disable'
-```
+Ejecuta `npm run migrate`. El ejecutor consulta el historial por identificador y confirma cada migración en una transacción independiente. El tiempo máximo por sentencia es de 60 segundos. Si una falla, las anteriores quedan confirmadas. Tras corregir la causa, repite el comando. Al finalizar debe aparecer `Migraciones aplicadas correctamente con el rol DDL.`
 
-`MIGRATION_DATABASE_URL` y `DATABASE_URL` deben ser distintas y pertenecer a roles diferentes. La aplicacion no aplica DDL al arrancar.
+## Validación posterior
 
-## Criterio de exito
+Ejecuta `docs/postcheck-migracion-bbdd.sql`. En pgAdmin puedes ejecutar cada consulta por separado para ver todos los resultados.
 
-La ejecucion debe terminar con:
+- Deben aparecer 23 versiones y cero filas en las dos consultas de diferencias. Estas comprueban los identificadores y una selección de tablas, columnas, índices y políticas recientes.
+- Comprueba `pgcrypto`, las cinco tablas con RLS habilitado y forzado, sus políticas y los tres índices listados. Debe haber como máximo un administrador activo.
+- Comprueba los contadores de recifrado, que incluyen los valores heredados aún en claro. Si RLS limita la visibilidad del rol, la consulta devuelve `NULL` y BBDD debe verificar los totales con un procedimiento autorizado. Mantén la activación detenida hasta confirmar ambos ceros y resolver cualquier dato de negocio heredado. Conserva las políticas de acceso durante la revisión.
+- Repite la comprobación de privilegios con el rol de aplicación. Debe ser `NOBYPASSRLS`, sin DDL ni permisos de `UPDATE` o `DELETE` en `unicornio_audit_events`. Revisa también los permisos de las tablas nuevas.
+- Comprueba el arranque y el acceso por rol en pruebas antes de reabrir las escrituras. Para deshacer cambios ya confirmados se necesita restaurar la copia o aplicar una migración correctiva revisada.
 
-```text
-Migraciones aplicadas correctamente con el rol DDL.
-```
+## Alcance del paquete
 
-El postcheck debe mostrar las nueve versiones, ninguna migracion esperada ausente, RLS habilitado y forzado en las tablas listadas, y el indice `unicornio_one_active_emergency_admin` presente. Cualquier fila marcada para recifrado o cualquier dato de negocio heredado requiere una actuacion posterior del equipo de aplicacion antes de activar datos reales.
+| Versiones | Cambios principales |
+| --- | --- |
+| 001–009 | Cuestionarios, identidad, sesiones, centros, grupos, auditoría, RLS, controles de abuso y administrador de emergencia |
+| 010–014 | Varias áreas por campaña, versiones por edad y políticas de lectura y escritura |
+| 015–018 | Banco de preguntas, audios, procesos de evaluación, categorías, territorio y traslados |
+| 019–021 | Tabletas, altas, permisos externos, historial y procedencia |
+| 022–023 | Revisión de alertas, confirmación de ayuda y acceso familiar por vínculo vigente |
+
+La creación de base, roles, permisos y secretos corresponde a BBDD. El paquete excluye semillas, datos personales, grabaciones y contenido del banco. Los datos del banco y los MP3 se distribuyen con la aplicación. La conversión de datos heredados y el recifrado pendiente se gestionan por separado. Nunca ejecutes la semilla de demo sobre datos reales.

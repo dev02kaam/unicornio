@@ -15,6 +15,12 @@ Aplicacion educativa e infanto-juvenil con demo local aislada y base tecnica par
 
 Consulta [arquitectura](docs/architecture.md), [matriz de permisos](docs/permissions.md), [operaciones de seguridad](docs/security-operations.md) e [informe de revision](security_best_practices_report.md).
 
+## Preparación de la entrega
+
+El [paquete de PostgreSQL 001–023](entrega-migracion-bbdd-001-023.zip) reúne las 23 migraciones, el ejecutor de Node.js, el SQL para pgAdmin o psql y las comprobaciones de BBDD. Sigue la [guía de migración](docs/entrega-migracion-bbdd.md). Los dos ZIP parciales se conservan como históricos.
+
+La [lista de comprobaciones](docs/next-steps.md) incluye las pruebas de aula, los puntos pendientes del cliente y los pasos para regenerar el paquete desde el repositorio.
+
 ## Requisitos
 
 - Node.js 24 LTS (`.node-version` y `.nvmrc`).

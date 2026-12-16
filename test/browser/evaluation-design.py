@@ -266,6 +266,7 @@ def run(browser):
     student.locator("#next-question-button").click()
     expect(student.locator("#completion-view")).to_be_visible()
     assert page.request.get(origin + "/api" + campaign_path + "/results/3").status == 404
+    page.locator("#bank-search").fill(prompt)
     edit_button.click()
     page.locator("#audio-file").set_input_files(upload)
     page.locator("#save-question").click()

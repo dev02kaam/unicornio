@@ -55,15 +55,23 @@ begin
   end if;
 
   if to_regclass(current_schema() || '.unicornio_questionnaire_alerts') is not null then
-    execute 'select count(*) from ' || quote_ident(current_schema()) || '.unicornio_questionnaire_alerts'
-      into value;
-    raise notice 'unicornio_questionnaire_alerts: % filas', value;
+    if row_security_active(format('%I.unicornio_questionnaire_alerts', current_schema())) then
+      raise warning 'RLS activa en alertas. El recuento global requiere una revisión de BBDD.';
+    else
+      execute 'select count(*) from ' || quote_ident(current_schema()) || '.unicornio_questionnaire_alerts'
+        into value;
+      raise notice 'unicornio_questionnaire_alerts: % filas', value;
+    end if;
   end if;
 
   if to_regclass(current_schema() || '.unicornio_questionnaire_results') is not null then
-    execute 'select count(*) from ' || quote_ident(current_schema()) || '.unicornio_questionnaire_results'
-      into value;
-    raise notice 'unicornio_questionnaire_results: % filas', value;
+    if row_security_active(format('%I.unicornio_questionnaire_results', current_schema())) then
+      raise warning 'RLS activa en resultados. El recuento global requiere una revisión de BBDD.';
+    else
+      execute 'select count(*) from ' || quote_ident(current_schema()) || '.unicornio_questionnaire_results'
+        into value;
+      raise notice 'unicornio_questionnaire_results: % filas', value;
+    end if;
   end if;
 
   if to_regclass(current_schema() || '.unicornio_users') is not null then

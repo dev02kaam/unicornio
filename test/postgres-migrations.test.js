@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const { runMigrations, expectedMigrationIds } = require('../server/migrations');
 const { getMissingMigrationIds } = require('../server/config/database');
@@ -10,6 +12,12 @@ const questionnaireResultUpsertPolicyMigration = require('../server/migrations/0
 const questionnaireAnswerProfessionalReadMigration = require('../server/migrations/014-questionnaire-answer-professional-read');
 
 const testDatabaseUrl = process.env.QUESTIONNAIRE_TEST_DATABASE_URL;
+const postcheck = readFileSync(path.join(__dirname, '../docs/postcheck-migracion-bbdd.sql'), 'utf8');
+
+test('el control de entrega comprueba todas las migraciones del ejecutor', () => {
+  const ids = [...postcheck.matchAll(/\('(\d{3}-[a-z0-9-]+)'\)/g)].map((match) => match[1]);
+  assert.deepEqual(ids, expectedMigrationIds);
+});
 
 test('el diagnostico de esquema enumera las migraciones pendientes sin consultar secretos', () => {
   assert.deepEqual(
@@ -120,6 +128,35 @@ test('las migraciones son repetibles en una base PostgreSQL exclusiva de pruebas
       result.rows.map((row) => row.id),
       [...expectedMigrationIds].sort(),
     );
+    const [, versions, objects] = await pool.query(postcheck);
+    assert.deepEqual(versions.rows, []);
+    assert.deepEqual(objects.rows, []);
+
+    // Simular el historial antiguo en esta sesión sin modificar el registro real.
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        'create temp table unicornio_migrations (id text primary key, applied_at timestamptz)',
+      );
+      await client.query(
+        'insert into unicornio_migrations (id) select unnest($1::text[])',
+        [expectedMigrationIds.slice(0, 9)],
+      );
+      await client.query("insert into unicornio_migrations (id) values ('999-unknown')");
+      const [, differences] = await client.query(postcheck);
+      assert.deepEqual(
+        differences.rows.map((row) => row.missing_migration).filter(Boolean),
+        expectedMigrationIds.slice(9),
+      );
+      assert.deepEqual(
+        differences.rows.map((row) => row.unknown_migration).filter(Boolean),
+        ['999-unknown'],
+      );
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
   } finally {
     await pool.end();
   }
