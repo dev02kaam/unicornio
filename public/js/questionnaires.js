@@ -846,10 +846,7 @@ async function acknowledgeAlert(alertId) {
   const alert=state.alerts.find((a) => a.id===alertId);
   if (!alert) return;
   try {
-    await apiRequest(`/questionnaire-alerts/${encodeURIComponent(alertId)}/acknowledge`, {
-      method: 'POST',
-      body: JSON.stringify({receipt:alert.receipt}),
-    });
+    await confirmAlertReceipt(alertId, alert.receipt);
     window.dispatchEvent(new Event('unicornio:alert-updated'));
   } catch (error) {
     window.alert(getApiErrorMessage(error));

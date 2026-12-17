@@ -26,7 +26,7 @@
       Divergence: distraction-free runner with a persistent help control is safety-critical.
       Layout: tablet-first 65/35 workspace; one question, large answers and companion video.
       Aesthetic: “Constelación serena”; generous space and minimal visual noise.
-      Responsive: same semantic order at every width; controls become full width below 640px.
+      Responsive: collapsible question list and touch controls in compact viewports.
       Accessibility: fieldset/legend, keyboard radios, live save status, 44px targets, reduced motion.
       Seed: be775961.
     -->
@@ -57,6 +57,8 @@
         </a>
       </section>
 
+      <p id="classroom-connection" class="classroom-connection" role="status" hidden></p>
+
       <section id="student-gate" class="pilot-gate card" hidden>
         <span class="eyebrow">Acceso protegido</span>
         <h1>El proceso de evaluación no está disponible</h1>
@@ -75,25 +77,34 @@
       </section>
 
       <section id="runner-view" class="runner-view card" hidden>
-        <header class="runner-progress">
-          <div>
-            <span id="runner-question-count">Pregunta 1 de 20</span>
-            <span id="runner-save-status" role="status" aria-live="polite">Todo listo</span>
+        <header class="runner-toolbar">
+          <div class="runner-progress">
+            <div>
+              <span id="runner-question-count">Pregunta 1 de 20</span>
+              <span id="runner-save-status" role="status" aria-live="polite">Todo listo</span>
+            </div>
+            <div
+              id="runner-progressbar"
+              class="runner-progressbar"
+              role="progressbar"
+              aria-label="Progreso del proceso de evaluación"
+              aria-valuemin="0"
+              aria-valuemax="20"
+              aria-valuenow="0"
+            >
+              <span id="runner-progress-fill"></span>
+            </div>
           </div>
-          <div
-            id="runner-progressbar"
-            class="runner-progressbar"
-            role="progressbar"
-            aria-label="Progreso del proceso de evaluación"
-            aria-valuemin="0"
-            aria-valuemax="20"
-            aria-valuenow="0"
-          >
-            <span id="runner-progress-fill"></span>
-          </div>
+          <button id="toggle-question-index" class="button secondary" type="button" aria-controls="question-index-panel" aria-expanded="false" hidden>
+            Preguntas
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button id="finish-questionnaire-button" class="button secondary finish-questionnaire-button" type="button" aria-label="Terminar proceso de evaluación">Terminar<span> proceso de evaluación</span></button>
         </header>
 
-        <section class="question-index-panel" aria-labelledby="question-index-title">
+        <section id="question-index-panel" class="question-index-panel" aria-labelledby="question-index-title">
           <div class="question-index-panel__heading">
             <div>
               <h2 id="question-index-title">Ir a una pregunta</h2>
@@ -104,9 +115,6 @@
             </div>
           </div>
           <nav id="question-index" class="question-index" aria-label="Preguntas del proceso de evaluación"></nav>
-          <div class="question-index-panel__footer">
-            <button id="finish-questionnaire-button" class="button secondary finish-questionnaire-button" type="button">Terminar proceso de evaluación</button>
-          </div>
         </section>
 
         <form id="question-form" class="question-panel">
@@ -148,9 +156,9 @@
                   <span>Preparando la pregunta…</span>
                 </div>
               </div>
-              <button id="replay-question-button" class="replay-question-button" type="button" hidden>
+              <button id="replay-question-button" class="replay-question-button" type="button" aria-label="Volver a escuchar la pregunta" hidden>
                 <span aria-hidden="true">↻</span>
-                Volver a escuchar la pregunta
+                <span>Volver a escuchar<span class="replay-question-detail"> la pregunta</span></span>
               </button>
 
 

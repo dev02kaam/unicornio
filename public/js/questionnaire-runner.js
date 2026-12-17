@@ -18,6 +18,10 @@ const runnerSaveStatus = document.getElementById('runner-save-status');
 const runnerProgressbar = document.getElementById('runner-progressbar');
 const runnerProgressFill = document.getElementById('runner-progress-fill');
 const questionIndex = document.getElementById('question-index');
+const indexPanel = document.getElementById('question-index-panel');
+const indexToggle = document.getElementById('toggle-question-index');
+const compactRunner = window.matchMedia('(max-width: 1080px), (max-height: 900px)');
+const classroomConnection = document.getElementById('classroom-connection');
 const finishQuestionnaireButton = document.getElementById('finish-questionnaire-button');
 const finishDialog = document.getElementById('finish-dialog');
 const finishDialogSummary = document.getElementById('finish-dialog-summary');
@@ -44,7 +48,10 @@ const completionTitle = document.getElementById('completion-title');
 const studentLogoutButton = document.getElementById('student-logout-button');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const classroomMode = location.pathname === '/aula.html';
-const runnerRequest = (path,options) => apiRequest((classroomMode ? '/aula' : '') + path,options);
+function runnerRequest(path, options) {
+  if (!classroomMode) return apiRequest(path, options);
+  return timedApiRequest('/aula' + path, options, 15000);
+}
 
 const QUESTION_AUDIO_ASSETS = Object.freeze({
   orion: Object.freeze({
@@ -117,6 +124,8 @@ function showOnly(element) {
     view.hidden = view !== element;
   });
   if (element !== runnerView) {
+    if (finishDialog.open) finishDialog.close();
+    if (helpDialog.open) helpDialog.close();
     state.questionPresentationId += 1;
     questionCompanionIdleVideo?.pause();
     questionCompanionVideo?.pause();
@@ -320,6 +329,15 @@ async function presentQuestion({ autoplay = true } = {}) {
   }
 }
 
+function setIndexOpen(open) {
+  indexToggle.hidden = !compactRunner.matches;
+  indexPanel.hidden = compactRunner.matches && !open;
+  indexToggle.setAttribute('aria-expanded', String(!indexPanel.hidden));
+}
+
+indexToggle.addEventListener('click', () => setIndexOpen(indexPanel.hidden));
+compactRunner.addEventListener('change', () => setIndexOpen(false));
+
 function renderQuestionIndex() {
   if (!state.definition) {
     questionIndex.innerHTML = '';
@@ -363,7 +381,14 @@ function renderQuestion({ autoplay = true } = {}) {
     </label>
   `).join('');
   renderQuestionIndex();
-  questionText.focus?.();
+  setIndexOpen(false);
+  questionText.focus({ preventScroll: compactRunner.matches });
+  if (compactRunner.matches) {
+    const bounds = questionText.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > helpButton.getBoundingClientRect().top) {
+      questionText.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }
   presentQuestion({ autoplay });
 }
 
@@ -392,7 +417,9 @@ async function startAttempt(participantId) {
     renderQuestion({ autoplay: true });
     setCompanionSupport();
   } catch (error) {
-    if (!handleError(error)) {
+    if (classroomMode && isConnectionError(error)) {
+      showConnectionWarning();
+    } else if (!handleError(error)) {
       showGate(getApiErrorMessage(error));
     }
   }
@@ -413,8 +440,8 @@ function queueSave(questionNumber, value) {
   if (!value) {
     return state.savePromise;
   }
-  if (state.pendingAnswers.get(questionNumber) === value) {
-    return state.pendingSaves.get(questionNumber) || state.savePromise;
+  if (state.pendingAnswers.get(questionNumber) === value && state.pendingSaves.has(questionNumber)) {
+    return state.pendingSaves.get(questionNumber);
   }
   if (state.answers.get(questionNumber) === value && !state.pendingAnswers.has(questionNumber)) {
     return state.savePromise;
@@ -431,17 +458,22 @@ function queueSave(questionNumber, value) {
     }))
     .then(() => {
       state.answers.set(questionNumber, value);
-      if (state.pendingAnswers.get(questionNumber) === value) {
+      if (state.pendingSaves.get(questionNumber) === operation) {
         state.pendingAnswers.delete(questionNumber);
+        runnerSaveStatus.textContent = 'Respuesta guardada';
+        classroomConnection.hidden = true;
       }
       updateProgress();
-      runnerSaveStatus.textContent = 'Respuesta guardada';
     })
     .catch((error) => {
-      if (state.pendingAnswers.get(questionNumber) === value) {
+      if (state.pendingSaves.get(questionNumber) !== operation) throw error;
+      if (classroomMode && isConnectionError(error)) {
+        runnerSaveStatus.textContent = 'Pendiente de guardar';
+        showConnectionWarning();
+      } else {
         state.pendingAnswers.delete(questionNumber);
+        runnerSaveStatus.textContent = 'No se pudo guardar';
       }
-      runnerSaveStatus.textContent = 'No se pudo guardar';
       throw error;
     })
     .finally(() => {
@@ -456,20 +488,21 @@ function queueSave(questionNumber, value) {
   return operation;
 }
 
-async function saveCurrentAnswer() {
+async function saveCurrentAnswer(required = true) {
   const question = state.definition.questions[state.currentIndex];
   const value = selectedValue();
   if (!value) {
-    if (question.required === false) return true;
+    if (!required || question.required === false) return true;
     runnerSaveStatus.textContent = 'Elige una respuesta para continuar';
     questionForm.querySelector('input[name="answer"]')?.focus();
     return false;
   }
   try {
     await queueSave(question.number, value);
-    return true;
+    return state.definition.questions[state.currentIndex] === question
+      && selectedValue() === value && !state.pendingAnswers.has(question.number);
   } catch (error) {
-    if (!handleError(error)) {
+    if (!(classroomMode && isConnectionError(error)) && !handleError(error)) {
       runnerSaveStatus.textContent = getApiErrorMessage(error);
     }
     return false;
@@ -500,6 +533,15 @@ async function sendAttempt() {
     method: 'POST',
     body: '{}',
   });
+}
+
+function showSubmissionError(error, status) {
+  if (classroomMode && isConnectionError(error)) {
+    showConnectionWarning();
+    status.textContent = 'No hemos podido confirmar el envío. Espera a recuperar la conexión y vuelve a intentarlo.';
+  } else if (!handleError(error)) {
+    status.textContent = getApiErrorMessage(error);
+  }
 }
 
 async function submitCurrentQuestion(event) {
@@ -534,9 +576,7 @@ async function submitCurrentQuestion(event) {
     const response = await sendAttempt();
     showCompletion(response.data);
   } catch (error) {
-    if (!handleError(error)) {
-      runnerSaveStatus.textContent = getApiErrorMessage(error);
-    }
+    showSubmissionError(error, runnerSaveStatus);
   } finally {
     nextQuestionButton.disabled = false;
   }
@@ -546,6 +586,7 @@ async function openFinishDialog() {
   finishQuestionnaireButton.disabled = true;
   finishDialogStatus.textContent = '';
   try {
+    if (!await saveCurrentAnswer(false)) return;
     await state.savePromise;
     const answeredCount = state.answers.size;
     const totalQuestions = state.definition.questions.length;
@@ -574,9 +615,7 @@ async function finishQuestionnaire() {
     finishDialog.close();
     showCompletion(response.data);
   } catch (error) {
-    if (!handleError(error)) {
-      finishDialogStatus.textContent = getApiErrorMessage(error);
-    }
+    showSubmissionError(error, finishDialogStatus);
   } finally {
     confirmFinishButton.disabled = false;
   }
@@ -586,15 +625,7 @@ async function goPrevious() {
   if (state.currentIndex === 0) {
     return;
   }
-  const value = selectedValue();
-  if (value) {
-    const question = state.definition.questions[state.currentIndex];
-    try {
-      await queueSave(question.number, value);
-    } catch (_error) {
-      return;
-    }
-  }
+  if (!await saveCurrentAnswer(false)) return;
   state.currentIndex -= 1;
   renderQuestion({ autoplay: false });
 }
@@ -711,7 +742,7 @@ async function initialize() {
     if (readingReceipt || document.hidden || !navigator.onLine || helpView.hidden || !state.helpParticipantId || state.helpConfirmed) return;
     readingReceipt = true;
     try {
-      const {data} = await apiRequest('/me/questionnaire-assignments', {companionSilent: true});
+      const {data} = await readLiveStatus('/me/questionnaire-assignments');
       const assignment = data.assignments.find((entry) => entry.id === state.helpParticipantId);
       if (assignment?.status === 'HELP_REQUESTED') showRegisteredHelp(assignment.id, assignment.helpReceived);
     } catch (error) {
@@ -721,6 +752,12 @@ async function initialize() {
   setInterval(refreshReceipt, 4000);
   window.addEventListener('online', refreshReceipt);
   document.addEventListener('visibilitychange', refreshReceipt);
+}
+
+function showConnectionWarning() {
+  if (!classroomConnection.hidden) return;
+  classroomConnection.textContent = 'Estamos recuperando la conexión. Mantén esta página abierta.';
+  classroomConnection.hidden = false;
 }
 
 async function initializeClassroom() {
@@ -742,7 +779,7 @@ async function initializeClassroom() {
     if (reading) return;
     reading = true;
     try {
-      const { data } = await apiRequest('/aula/estado');
+      const { data } = await readLiveStatus('/aula/estado');
       const previous = currentAssignment()?.id;
       state.assignments = data.assignments;
       const receipt = data.help?.find((entry) => entry.id === (state.helpParticipantId || state.attempt?.participantId || history.state?.questionnaireParticipant))
@@ -754,13 +791,22 @@ async function initializeClassroom() {
         next.hidden = true;
       } else if (!initialized || !studentGate.hidden || (state.attempt && !data.assignments.some((p) => p.id === state.attempt.participantId) && !runnerView.hidden)
         || (!assignmentView.hidden && previous !== currentAssignment()?.id)) renderAssignments();
+      // Reintentar solo la selección actual mientras el servidor confirme el intento activo.
+      if (runnerView.hidden || !state.pendingAnswers.size) {
+        classroomConnection.hidden = true;
+      } else if (!state.pendingSaves.size
+          && data.assignments.some((p) => p.id === state.attempt?.participantId && p.status === 'IN_PROGRESS')) {
+        await saveCurrentAnswer(false);
+      }
       initialized = true;
     } catch (error) {
-      if (!handleError(error) && !initialized) showGate(getApiErrorMessage(error));
+      if (isConnectionError(error)) showConnectionWarning();
+      else if (!handleError(error) && !initialized) showGate(getApiErrorMessage(error));
     } finally { reading = false; }
   }
   await refresh();
   setInterval(() => { if (!document.hidden) refresh(); },4000);
+  window.addEventListener('offline', showConnectionWarning);
   window.addEventListener('online',refresh);
   document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
   window.addEventListener('pageshow',(event) => { if (event.persisted) location.reload(); });
@@ -775,21 +821,17 @@ assignmentList?.addEventListener('click', (event) => {
 });
 
 answerOptions?.addEventListener('change', () => {
-  const question = state.definition.questions[state.currentIndex];
-  queueSave(question.number, selectedValue()).catch((error) => {
-    if (!handleError(error)) {
-      runnerSaveStatus.textContent = getApiErrorMessage(error);
-    }
-  });
+  saveCurrentAnswer(false);
 });
 
-questionIndex?.addEventListener('click', (event) => {
+questionIndex?.addEventListener('click', async (event) => {
   const target = event.target.closest('[data-question-index]');
   if (!target) return;
   const nextIndex = Number(target.dataset.questionIndex);
   if (!Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex >= state.definition.questions.length) {
     return;
   }
+  if (!await saveCurrentAnswer(false)) return;
   state.currentIndex = nextIndex;
   renderQuestion({ autoplay: false });
 });

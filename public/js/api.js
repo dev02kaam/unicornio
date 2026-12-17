@@ -148,7 +148,11 @@ function getApiErrorMessage(error) {
 }
 
 async function parseApiResponse(response) {
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch((error) => {
+    // Un corte después de recibir las cabeceras no confirma el guardado.
+    if (isConnectionError(error)) throw error;
+    return {};
+  });
   if (!response.ok) {
     const error = new Error(payload.message || 'Error en la peticion.');
     error.payload = payload;
@@ -213,9 +217,10 @@ for (const event of ['pointerdown', 'keydown', 'input', 'wheel']) {
   document.addEventListener(event, reportUserActivity, {capture:true, passive:true});
 }
 
-async function getCsrfToken({ force = false } = {}) {
+async function getCsrfToken({ force = false, signal } = {}) {
   if (currentCsrfToken && !force) return currentCsrfToken;
   const response = await fetch(`${API_BASE}/auth/csrf`, {
+    signal,
     credentials: 'same-origin',
     headers: { Accept: 'application/json' },
   });
@@ -223,6 +228,43 @@ async function getCsrfToken({ force = false } = {}) {
   currentCsrfToken = payload.data?.csrfToken || null;
   if (!currentCsrfToken) throw new Error('No se pudo obtener la proteccion CSRF.');
   return currentCsrfToken;
+}
+
+function isConnectionError(error) {
+  return error instanceof TypeError || error?.name === 'AbortError' || [502, 503, 504].includes(error?.status);
+}
+
+async function timedApiRequest(path, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await apiRequest(path, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Reintento acotado y explícito, solo en operaciones idempotentes.
+async function retryLiveRequest(path, options) {
+  try {
+    return await timedApiRequest(path, options, 6000);
+  } catch (error) {
+    if (!navigator.onLine || !isConnectionError(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (!navigator.onLine) throw error;
+    return timedApiRequest(path, options, 6000);
+  }
+}
+
+function readLiveStatus(path) {
+  return retryLiveRequest(path, { companionSilent: true });
+}
+
+function confirmAlertReceipt(id, receipt, companionSilent = false) {
+  const path = `/questionnaire-alerts/${encodeURIComponent(id)}/acknowledge`;
+  const options = { method: 'POST', body: JSON.stringify({ receipt }), companionSilent };
+  // El servidor valida el mismo destinatario y la misma transferencia en cada intento.
+  return receipt ? retryLiveRequest(path, options) : apiRequest(path, options);
 }
 
 async function apiRequest(path, options = {}) {
@@ -237,7 +279,10 @@ async function apiRequest(path, options = {}) {
   if (UNSAFE_METHODS.has(method)) {
     // El login puede permanecer abierto mientras el servidor local se reinicia.
     // En ese caso la pestaña conserva un token ligado a la sesión anterior.
-    headers['X-CSRF-Token'] = await getCsrfToken({ force: path === '/auth/login' || path === '/aula/preparar' });
+    headers['X-CSRF-Token'] = await getCsrfToken({
+      force: path === '/auth/login' || path === '/aula/preparar',
+      signal: requestOptions.signal,
+    });
   }
 
   const requestDetail = { path, method, companionSilent: Boolean(companionSilent) };

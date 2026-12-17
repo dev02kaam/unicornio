@@ -1,13 +1,39 @@
 # Preparación de la entrega
 
-## Decisiones pendientes del cliente
+## Pendientes y consultas
 
-| Bloque del anexo | Situación actual | Pendiente |
+| Bloque del anexo | Estado | Detalle |
 | --- | --- | --- |
-| 9 · Permisos | Se admite el alta manual y la importación CSV con historial por alumno y centro. | Confirmar el canal, el formato, la referencia de la evidencia y cómo se comunicarán las revocaciones. |
-| 12 · Audios | Las generales mantienen su enunciado. En las específicas adaptadas se muestra el periodo de dos meses en pantalla y se conservan las grabaciones actuales. | Confirmar si el periodo debe leerse. Revisar por separado las cuatro grabaciones de seguridad que se refieren al momento actual. |
+| 9 · Permisos | 🟡 Pendiente | Ya se admite el alta manual y la importación CSV. Falta recibir un archivo de ejemplo del cliente y confirmar el canal, el formato, la referencia de la evidencia y cómo se comunicarán las revocaciones. |
+| 16 · Pruebas y entrega | 🟡 Pendiente | Faltan la validación en el entorno de destino, las pruebas con las tabletas del centro y el despliegue. |
+| 12 · Enunciados y audios | 🔵 Implementado · Consulta opcional | Las generales mantienen su enunciado. En las específicas adaptadas, el periodo de dos meses aparece en pantalla. Se conservan las grabaciones actuales y el tratamiento especial de las cuatro preguntas de seguridad. La consulta es si el cliente quiere que también se oiga «Durante los dos últimos meses…». |
 
 El reparto de tabletas del bloque 10 propone números por orden alfabético solo al alumnado habilitado para la sesión. El profesional relaciona los dispositivos con la lista y entrega las tabletas identificadas físicamente. El alumno puede empezar sin introducir un número.
+
+## Ensayo de aula del 17 de diciembre de 2026
+
+Se usaron datos ficticios en copias independientes de la demo con PostgreSQL 17.12. Pasaron las 112 pruebas de Node.js, las 7 de Playwright y los 10 recorridos de navegador. Las pruebas de carga se realizaron con sesiones independientes de la API. Se comprobó aparte la interacción táctil en cuatro sesiones de Chrome.
+
+| Comprobación local con 1.000 alumnos adicionales en 40 grupos | 30 sesiones | 60 sesiones |
+| --- | ---: | ---: |
+| Respuestas recuperadas al reanudar | 300 de 300 | 600 de 600 |
+| Entregas completas | 25 | 50 |
+| Solicitudes de ayuda confirmadas, sin duplicados al reintentar | 5 de 5 | 10 de 10 |
+| Tiempo hasta ver todos los avisos en el panel | 1,68 s | 3,26 s |
+| Tiempo de guardado del 95 % de las respuestas | Hasta 285 ms | Hasta 932 ms |
+
+- En un ensayo previo de 30 sesiones se cortó una consulta de confirmación. Las cinco confirmaciones constaban en la base. La repetición de la tabla terminó correctamente. En Chrome, tras interrumpir una consulta, la siguiente recuperó la confirmación automáticamente.
+- En el primer ensayo se pudo pedir ayuda y continuar en las diez resoluciones. En 740 × 520 y 520 × 740 había que desplazarse verticalmente y faltaba el icono de la página de preparación. Ambas incidencias se revisaron en la segunda ronda.
+- La plantilla CSV de 1.000 filas se probó con 500 alumnos, 500 tutores y 1.000 vínculos. La segunda carga no propuso duplicados. Al retirar un permiso en plena sesión se bloqueó la tableta afectada y el otro alumno pudo continuar.
+- **Para el bloque 9**, comprobar cómo representa el cliente una negativa inicial y una retirada posterior. La plantilla rechaza «denegado». «Pendiente» conserva la autorización previa. Para retirarla se necesita «revocado», fecha y referencia de evidencia.
+- Se decodificaron las 782 grabaciones en Chrome y se cotejaron con las de los tres ZIP por nombre, duración y señal de audio.
+
+### Segunda ronda tras las mejoras de las tabletas
+
+- Con el índice plegable, en las diez resoluciones de Chrome se veían la pregunta de prueba, las cuatro opciones, el botón de continuar y la ayuda sin desplazarse. Se comprobó también que el icono de preparación se descarga correctamente. Conviene repetir la prueba con enunciados largos en las tabletas del centro.
+- Al cortar la red, cambiar dos veces de opción y reconectar, se guardó la última selección y se recuperó al sustituir la tableta. La respuesta pendiente se conserva en memoria mientras la página siga abierta y la sesión esté activa. El envío final y la petición de ayuda requieren una acción del alumno.
+- Se interrumpió la respuesta del servidor después de registrar una confirmación profesional. El navegador reintentó con la misma referencia y quedó una sola confirmación en el historial. En otra prueba, las cuatro sesiones táctiles recibieron sus confirmaciones.
+- Con 60 sesiones de la API se recuperaron las 600 respuestas, se completaron 50 entregas y se confirmaron 10 avisos sin duplicados. Las 60 sesiones se cerraron y los dispositivos se pudieron volver a preparar. El 95 % de los guardados tardó hasta 757 ms en este entorno local.
 
 ## Resultado de la revisión local del 16 de diciembre de 2026
 
@@ -44,7 +70,7 @@ python -X utf8 test/browser/quarterly-flow.py
 | `family-siblings.py` | Varios tutores e hijos, vínculos y cambio de centro |
 | `territory.py` | Ámbito territorial, historial y traslados |
 | `evaluation-design.py` | Banco, audio versionado, publicación y entrega del cuestionario |
-| `classroom-tablets.py` | Emparejamiento, sustitución, recuperación de conexión y confirmación de ayuda |
+| `classroom-tablets.py` | Emparejamiento, dos orientaciones, guardado al reconectar, sustitución, envío interrumpido y reintento de confirmación de ayuda |
 | `questionnaire-smoke.py` | Permiso externo, apertura, respuesta, ayuda y avisos a profesional y familia |
 | `quarterly-flow.py` | Orden alfabético, exclusión por edad y permiso, revocación y comparación de tres trimestres. Con cinco alumnos se muestra la media y con cuatro se protege el dato. |
 | `companion-media-smoke.py` | Presentación y recursos audiovisuales |

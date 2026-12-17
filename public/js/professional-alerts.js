@@ -1,4 +1,4 @@
-/* global apiRequest */
+/* global confirmAlertReceipt, readLiveStatus */
 (() => {
   const card = document.createElement('aside');
   card.id = 'professional-alert';
@@ -43,7 +43,7 @@
     const request = revision;
     reading = true;
     try {
-      const { data } = await apiRequest('/me/pending-alerts', { companionSilent: true });
+      const { data } = await readLiveStatus('/me/pending-alerts');
       if (request !== revision) return;
       const alert = data.pending;
       if (!alert) return hide();
@@ -75,9 +75,7 @@
     confirm.disabled = true;
     ++revision;
     try {
-      await apiRequest(`/questionnaire-alerts/${encodeURIComponent(id)}/acknowledge`, {
-        method: 'POST', body: JSON.stringify({receipt}), companionSilent: true,
-      });
+      await confirmAlertReceipt(id, receipt, true);
       hide();
       window.dispatchEvent(new Event('unicornio:alert-updated'));
     } catch (error) {

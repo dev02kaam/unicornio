@@ -1254,17 +1254,35 @@
   overflow: visible;
 }
 
+.runner-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(15, 24, 51, 0.1);
+}
+
+.runner-toolbar .button {
+  min-height: 44px;
+  justify-content: center;
+}
+
+.runner-toolbar [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
 .runner-progress {
+  flex: 1;
+  min-width: 0;
   display: grid;
   gap: 12px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid rgba(15, 24, 51, 0.1);
 }
 
 .runner-progress > div:first-child {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 14px;
+  gap: 3px 12px;
   color: #5c488e;
   font-size: 0.86rem;
   font-weight: 750;
@@ -1295,8 +1313,7 @@
   border-bottom: 1px solid rgba(15, 24, 51, 0.1);
 }
 
-.question-index-panel__heading,
-.question-index-panel__footer {
+.question-index-panel__heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1389,12 +1406,13 @@ button.question-index__button:focus-visible {
   outline-offset: 3px;
 }
 
-.question-index-panel__footer {
-  justify-content: flex-end;
-}
-
-.finish-questionnaire-button {
-  min-height: 44px;
+.classroom-connection {
+  background: var(--pilot-warning-soft);
+  color: #774100;
+  padding: 10px 16px;
+  margin: 0;
+  border-radius: 12px;
+  font-weight: 650;
 }
 
 .question-panel {
@@ -1465,6 +1483,7 @@ button.question-index__button:focus-visible {
 
 .answer-choice input {
   width: 20px;
+  flex-shrink: 0;
   min-height: 20px;
   margin: 0;
   accent-color: #5943b7;
@@ -1581,6 +1600,10 @@ button.question-index__button:focus-visible {
 
 .questionnaire-running main {
   padding-bottom: calc(86px + env(safe-area-inset-bottom));
+}
+
+.runner-view :is(button, input, legend) {
+  scroll-margin-block: 12px calc(80px + env(safe-area-inset-bottom));
 }
 
 .runner-help-dock {
@@ -1852,28 +1875,7 @@ button.question-index__button:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .questionnaire-running .questionnaire-page-hero {
-    grid-template-columns: minmax(0, 1fr) 52px;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-  }
-
-  .questionnaire-running .questionnaire-page-hero .app-brand-lockup {
-    grid-column: 1;
-    max-width: 150px;
-  }
-
-  .questionnaire-running .questionnaire-page-hero .hero-copy {
-    display: none;
-  }
-
-  .questionnaire-running .questionnaire-page-hero > .account-trigger {
-    grid-column: 2;
-  }
-
-  .campaign-dialog-grid,
-  .question-workspace {
+  .campaign-dialog-grid {
     grid-template-columns: 1fr;
   }
 
@@ -2015,23 +2017,8 @@ button.question-index__button:focus-visible {
     flex-direction: column;
   }
 
-  .answer-options,
   .result-summary {
     grid-template-columns: 1fr;
-  }
-
-  .question-video-frame {
-    height: min(62vh, 500px);
-  }
-
-  .runner-navigation {
-    flex-direction: column-reverse;
-  }
-
-  .runner-navigation .button,
-  .question-index-panel__footer .button {
-    width: 100%;
-    justify-content: center;
   }
 
   .result-answer {
@@ -2051,6 +2038,80 @@ button.question-index__button:focus-visible {
   .notification-item .action-row {
     grid-column: 2;
   }
+}
+
+/* Mantener la pregunta, las respuestas y la ayuda al alcance en el aula. */
+@media (max-width: 1080px), (max-height: 900px) {
+  .questionnaire-running .student-shell {
+    gap: 10px;
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+
+  .questionnaire-running .questionnaire-page-hero {
+    grid-template-columns: 100px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 16px;
+    margin-bottom: 0;
+  }
+
+  .questionnaire-running .questionnaire-page-hero .app-brand-lockup img {
+    width: 100px;
+    height: 52px;
+    object-fit: contain;
+  }
+
+  .questionnaire-running .questionnaire-page-hero.card h1 {
+    font-size: 1.25rem;
+  }
+
+  .runner-view { padding: clamp(14px, 2vw, 22px); }
+  .runner-toolbar { gap: 10px; padding-bottom: 12px; }
+  .runner-progress { gap: 7px; }
+  .runner-toolbar .button { padding: 8px 12px; gap: 6px; }
+  .finish-questionnaire-button span { display: none; }
+  .question-panel { padding: 16px 0 0; }
+  .question-workspace { gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .question-panel legend {
+    max-width: none;
+    margin-bottom: 16px;
+    font-size: clamp(1.25rem, 3vw, 1.625rem);
+    overflow-wrap: anywhere;
+  }
+
+  .answer-options { gap: 10px; }
+  .answer-choice { min-height: 54px; gap: 9px; padding: 10px 12px; overflow-wrap: anywhere; }
+  .runner-navigation { margin-top: 16px; gap: 8px; }
+  .runner-navigation .button { min-height: 46px; padding: 10px 14px; }
+  .question-video-frame { height: clamp(160px, calc(55dvh - 110px), 420px); }
+  .question-companion-stage { gap: 8px; }
+  .replay-question-button { padding: 8px; }
+  .replay-question-detail { display: none; }
+}
+
+@media (min-width: 640px) and (max-width: 1080px) and (min-height: 880px) and (orientation: portrait) {
+  .question-panel { padding-top: 24px; }
+  .question-workspace { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; }
+  .question-panel legend { font-size: 1.625rem; margin-bottom: 22px; }
+  .answer-options { grid-template-columns: 1fr; gap: 14px; }
+  .answer-choice { min-height: 64px; padding-inline: 16px; }
+  .runner-navigation { margin-top: 22px; }
+}
+
+@media (max-width: 639px) {
+  .runner-toolbar { display: grid; grid-template-columns: 1fr 1fr; }
+  .runner-progress { grid-column: 1 / -1; }
+  .question-workspace { grid-template-columns: minmax(0, 1fr); }
+  .question-video-frame { height: clamp(130px, calc(60dvh - 312px), 300px); }
+  .question-video-loader { text-align: center; font-size: .85rem; }
+}
+
+@media (max-width: 459px) {
+  .questionnaire-running .questionnaire-page-hero .hero-copy { display: none; }
+  .answer-options { grid-template-columns: 1fr; }
+  .runner-navigation { flex-direction: column-reverse; }
+  .runner-navigation .button { width: 100%; justify-content: center; }
+  .runner-toolbar .button { padding-inline: 6px; }
 }
 
 @media (max-width: 430px) {
