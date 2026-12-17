@@ -74,7 +74,16 @@
       if (current !== version) return;
       select.selectedOptions[0].textContent = data.title + ' · ' + (statuses[data.status] || data.status);
       notice.textContent = message;
-      if (data.editable) {
+      if (data.editable && data.byAccount) {
+        content.append(node('p','Entrega las tabletas en este orden. Cada alumno inicia sesión con su propia cuenta. Puedes consultar sus credenciales en Usuarios.'));
+        for (const pupil of data.students) {
+          const row = node('div','');
+          row.className = 'tablet-account';
+          row.append(node('strong','Tableta '+pupil.number),node('span',pupil.name),node('span',pupil.email));
+          content.append(row);
+        }
+        if (!data.students.length) content.append(node('p','Todavía no hay alumnado con permiso para esta sesión.'));
+      } else if (data.editable) {
         const prep = node('a',location.origin + '/preparar-tableta.html');
         prep.href = '/preparar-tableta.html';
         prep.target = '_blank';
@@ -96,7 +105,7 @@
   }
   window.openTabletAssignments = async (group) => {
     const current = ++version;
-    el('tablet-title').textContent = 'Asignación de tabletas · ' + group.name;
+    el('tablet-title').textContent = (group.demoAccounts ? 'Reparto de tabletas · ' : 'Asignación de tabletas · ') + group.name;
     select.replaceChildren();
     content.replaceChildren();
     notice.textContent = 'Cargando sesiones…';

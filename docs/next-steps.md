@@ -4,11 +4,24 @@
 
 | Bloque del anexo | Estado | Detalle |
 | --- | --- | --- |
-| 9 · Permisos | 🟡 Pendiente | Ya se admite el alta manual y la importación CSV. Falta recibir un archivo de ejemplo del cliente y confirmar el canal, el formato, la referencia de la evidencia y cómo se comunicarán las revocaciones. |
+| 9 · Permisos | 🟡 Pendiente del cliente tras la presentación | La demo permite cargar un centro ficticio, revisar los permisos y probar campañas. Falta acordar el canal, el formato del archivo del cliente, la referencia de la evidencia y cómo llegarán las revocaciones. |
 | 16 · Pruebas y entrega | 🟡 Pendiente | Faltan la validación en el entorno de destino, las pruebas con las tabletas del centro y el despliegue. |
 | 12 · Enunciados y audios | 🔵 Implementado · Consulta opcional | Las generales mantienen su enunciado. En las específicas adaptadas, el periodo de dos meses aparece en pantalla. Se conservan las grabaciones actuales y el tratamiento especial de las cuatro preguntas de seguridad. La consulta es si el cliente quiere que también se oiga «Durante los dos últimos meses…». |
 
 El reparto de tabletas del bloque 10 propone números por orden alfabético solo al alumnado habilitado para la sesión. El profesional relaciona los dispositivos con la lista y entrega las tabletas identificadas físicamente. El alumno puede empezar sin introducir un número.
+
+## Demostración de permisos y campañas
+
+Usar la [demo local aislada](../README.md#demo-local-aislada) con `APP_PROFILE=demo`, `REAL_DATA_PILOT_ENABLED=false` y los cuestionarios habilitados. La cuenta `profesional@unicornio.local` puede hacer el recorrido entero. Administración también puede cargar y restablecer el ejemplo. Las acciones de demostración están deshabilitadas en producción.
+
+1. Abrir **Usuarios → Cargar datos de ejemplo**. Revisar la tabla por grupo, familiar y estado. Un alumno con dos tutores cuenta una sola vez. **Subir CSV** permite revisar otro archivo compatible con el perfil.
+2. Pulsar **Confirmar importación**. Se crea **Colegio Horizonte · Demo** con 75 alumnos, 84 familiares y 90 vínculos. La carga se conserva al volver a entrar.
+3. En **Usuarios → Credenciales del alumnado**, filtrar por grupo y permiso. Pulsar **Mostrar** para ver una contraseña de prueba o **Descargar CSV** para obtener las cuentas de la selección. El CSV contiene las claves iniciales. Entregar a cada alumno solo su acceso. Al cambiar una contraseña deja de mostrarse la clave inicial.
+4. Pulsar **Crear campaña** y elegir un grupo y un cuestionario compatible con su edad. De los 25 alumnos de cada grupo, están autorizados 20 de 4.º de Primaria, 21 de 1.º de ESO y 22 de 4.º de ESO. En total quedan 8 pendientes y 4 revocados. Pulsar **Crear y comprobar permisos** y después **Abrir sesión**.
+5. **Territorio → Reparto de tabletas** muestra el orden de entrega por nombre. El profesional puede usarlo como referencia para los dispositivos numerados. Cada alumno inicia sesión con su propio correo y contraseña. El acceso es independiente de la tableta física.
+6. Para simular al alumno en el mismo ordenador, abrir la página de inicio de sesión en una ventana privada, entrar por ejemplo con `a101@aula.test` de 4.º de Primaria y su clave, escuchar la bienvenida y elegir **Procesos de evaluación → Empezar**. Las cuentas pendientes o revocadas pueden iniciar sesión, pero el cuestionario permanece bloqueado.
+7. Probar una respuesta y, desde **Usuarios → Gestionar**, registrar una revocación ficticia con la fecha de hoy y una referencia de prueba. Comprobar que el alumno pierde el acceso a la evaluación.
+8. Para repetir la presentación, pulsar **Restablecer demostración** y revisar la confirmación. Se eliminan los datos del centro de ejemplo, incluidas las credenciales, las campañas y las respuestas. Al importar de nuevo se generan contraseñas nuevas. Se mantiene la auditoría. Si hay altas o vínculos ajenos en el centro, la operación se bloquea para protegerlos.
 
 ## Ensayo de aula del 17 de diciembre de 2026
 
@@ -67,6 +80,7 @@ python -X utf8 test/browser/quarterly-flow.py
 | Archivo | Qué verificar |
 | --- | --- |
 | `enrollment.py` | Altas, vista previa, cambios simultáneos y revocación |
+| `enrollment-example.py` | Ejemplo por perfil, 75 cuentas, CSV filtrable, tres grupos, respuesta con usuario y sin emparejamiento, retirada, cambio de contraseña, restablecimiento y protección de datos ajenos |
 | `family-siblings.py` | Varios tutores e hijos, vínculos y cambio de centro |
 | `territory.py` | Ámbito territorial, historial y traslados |
 | `evaluation-design.py` | Banco, audio versionado, publicación y entrega del cuestionario |

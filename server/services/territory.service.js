@@ -49,6 +49,7 @@ function directory(actor) {
       path: territoryPath({ country, region, province, city }),
       groups: groups.filter((g) => g.centerId === id).sort(byName).map((g) => ({
         id: g.id, name: g.name, code: g.code, stage: g.stage, course: g.course, shift: g.shift,
+        ...(env.appProfile === 'demo' && g.demoEnrollmentId ? {demoAccounts:true} : {}),
         academicYear: years.get(g.academicYearId) || null,
       })),
     }));

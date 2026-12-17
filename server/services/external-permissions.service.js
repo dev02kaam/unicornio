@@ -49,4 +49,4 @@ async function recordPermission(client, actor, student, center, next) {
   return revision;
 }
 
-module.exports = { key, validDate, permissionChange, recordPermission };
+module.exports = { key, today, validDate, permissionChange, recordPermission };

@@ -109,7 +109,8 @@ function planEnrollment(actor, data, selectedGroup, rows) {
         }
       }
       const path = actor.role === 'ADMIN' ? [v.pais,v.region,v.provincia,v.municipio,v.centro+' ('+v.codigo_centro+')',v.curso_academico,v.grupo].join(' → ') : g.name;
-      results.push({line,reference:v.id_alumno,path,guardian,actions:ops.slice(start).map((o) => o.type)});
+      results.push({line,reference:v.id_alumno,path,guardian,student:v.nombre_alumno,group:g.name,
+        status:permissions.get(key(u.id,g.centerId))?.status || 'PENDING',actions:ops.slice(start).map((o) => o.type)});
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
       results.push({line,error:e.message});

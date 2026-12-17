@@ -603,7 +603,7 @@ function renderQuestionnaireCatalog() {
   updateCatalogSummary();
 }
 
-function openCampaignDialog() {
+function openCampaignDialog(centerId) {
   campaignFormStatus.textContent = '';
   campaignDateInput.value = defaultLocalDateTime();
   state.selectedDefinitionIds.clear();
@@ -611,6 +611,7 @@ function openCampaignDialog() {
   campaignCenterSelect.innerHTML = availableCenters().map((center) => `
     <option value="${escapeMarkup(center.id)}">${escapeMarkup(center.name)}</option>
   `).join('');
+  if (centerId) campaignCenterSelect.value = centerId;
   renderGroupOptions();
   if (state.groups.length === 0) {
     campaignFormStatus.textContent = 'Necesitas estar asignado a un grupo antes de crear una campaña.';
@@ -934,6 +935,8 @@ async function initialize() {
       }
       await pollNotifications({ silent: true });
       startPolling();
+      const newCenter = new URLSearchParams(location.search).get('newForCenter');
+      if (newCenter && availableCenters().some((c) => c.id === newCenter)) openCampaignDialog(newCenter);
     } else {
       operationsSurface.hidden = false;
       renderOperations();
@@ -985,7 +988,7 @@ alertList?.addEventListener('click', (event) => {
   }
 });
 
-newCampaignButton?.addEventListener('click', openCampaignDialog);
+newCampaignButton?.addEventListener('click', () => openCampaignDialog());
 campaignSearch?.addEventListener('input', () => {
   state.campaignSearch = campaignSearch.value;
   renderCampaigns();

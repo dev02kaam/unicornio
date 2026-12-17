@@ -613,9 +613,14 @@ const database = {
         if (!patches.has(collection)) patches.set(collection, []);
         patches.get(collection).push(fields);
       };
+      const removed = Symbol('removed');
+      patch.remove = (collection, id) => patch(collection, { id, [removed]: true });
       function merge(items, updates) {
         const byId = new Map(items.map((item) => [item.id, item]));
-        for (const fields of updates) byId.set(fields.id, { ...byId.get(fields.id), ...fields });
+        for (const fields of updates) {
+          if (fields[removed]) byId.delete(fields.id);
+          else byId.set(fields.id, { ...byId.get(fields.id), ...fields });
+        }
         return [...byId.values()];
       }
       const result = await runTransaction(async (client) => {

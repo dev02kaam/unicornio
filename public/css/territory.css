@@ -20,6 +20,11 @@
 .tablet-row strong { flex-basis: 100%; overflow-wrap: anywhere; }
 .tablet-row label { flex: 1 1 9rem; }
 .tablet-dialog li { overflow-wrap: anywhere; }
+.tablet-account { display:grid; grid-template-columns:7rem 1fr 1fr; gap:.75rem; padding:.85rem 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+.tablet-account strong { color:var(--primary-strong); }
+@media (max-width:620px) {
+  .tablet-account { grid-template-columns:1fr; gap:.25rem; }
+}
 @media (max-width: 650px) {
   #tree details { padding-left: .35rem; }
   .territory-roster th, .territory-roster td { padding: .35rem .2rem; }

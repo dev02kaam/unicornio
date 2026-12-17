@@ -9,6 +9,7 @@ const { familyStudentIds } = require('../models/user.model');
 const { activeStudentCenter } = require('../utils/organization.helpers');
 const { relationshipFor, storedRelationship } = require('../utils/family-relationships');
 const { planEnrollment } = require('./enrollment-plan');
+const example = require('./enrollment-example');
 
 const missing = () => new AppError('Grupo o alumno no disponible en tu ámbito.',404);
 const stale = () => new AppError('Los datos han cambiado. Revisa la vista previa y vuelve a confirmar.',409);
@@ -67,7 +68,8 @@ function run(actor, action, {write = false, importRows, groupId} = {}) {
 }
 
 function options(actor) {
-  return run(actor,(_c,data) => ({columns:columnsFor(actor.role),role:actor.role,groups:data.allowed.map((g) => ({
+  return run(actor,async (client,data) => ({columns:columnsFor(actor.role),role:actor.role,
+    demo:await example.options(client,actor,database.state),groups:data.allowed.map((g) => ({
     id:g.id,label:[data.centers.find((c) => c.id === g.centerId)?.name,g.name,data.years.find((y) => y.id === g.academicYearId)?.label].filter(Boolean).join(' · ')
   }))}));
 }
@@ -220,4 +222,20 @@ function importCsv(actor,input,confirm) {
     return preview;
   },{write:confirm,importRows:rows,groupId:input.groupId});
 }
-module.exports = { options, roster, familyEvaluationPermission, familyEvaluationPermissions, permissionHistory, updatePermission, importCsv };
+
+function importExample(actor, token) {
+  // El servidor fija todo el contenido y el destino. El navegador solo confirma la vista previa.
+  const rows = example.prepare(actor);
+  return run(actor,async (client,data,patch) => {
+    const {ops,preview} = planEnrollment({id:actor.id,role:'ADMIN'},data,null,rows);
+    const professional = example.checkPlan(actor,rows,preview);
+    if (token !== undefined) {
+      if (preview.token !== token) throw stale();
+      await example.install(client,patch,professional,(record) => applyPlan(client,record,actor,ops,data));
+    }
+    return preview;
+  },{write:token !== undefined,importRows:rows});
+}
+
+module.exports = { options, roster, familyEvaluationPermission, familyEvaluationPermissions, permissionHistory,
+  updatePermission, importCsv, importExample, exampleCredentials:example.credentials, resetExample:example.reset };

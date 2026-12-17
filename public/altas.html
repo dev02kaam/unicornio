@@ -3,18 +3,41 @@
 <title>Altas y permisos · Usuarios | Proyecto Unicornio</title>
 <link rel="icon" href="/assets/companions/favicon-64.png"><link rel="stylesheet" href="/css/styles.css"><link rel="stylesheet" href="/css/evaluation-design.css">
 <link rel="stylesheet" href="/css/enrollment.css">
-<script src="/js/api.js" defer></script><script src="/js/ui.js" defer></script><script src="/js/enrollment.js" defer></script></head>
+<script src="/js/api.js" defer></script><script src="/js/ui.js" defer></script><script src="/js/enrollment-table.js" defer></script><script src="/js/enrollment.js" defer></script></head>
 <body data-native-selects><main class="design-shell"><header class="design-header"><a href="/dashboard.html"><img src="/assets/brand/logo_proyecto_unicornio_horizontal_limpio.png" alt="Proyecto Unicornio, inicio"></a></header>
 <nav id="enroll-nav" aria-label="Navegación principal"></nav>
 <h1>Usuarios · Altas y permisos</h1><p id="enroll-status" role="status">Cargando…</p>
 <div id="enroll-work" hidden>
+<section id="demo-panel" class="design-card" hidden aria-labelledby="demo-heading">
+  <div class="demo-header">
+    <div>
+      <span class="demo-badge">Datos ficticios · Entorno de demostración</span>
+      <h2 id="demo-heading">Probar con un centro de ejemplo</h2>
+      <p id="demo-intro"></p>
+    </div>
+    <div class="design-actions">
+      <button type="button" class="button primary" id="demo-load">Cargar datos de ejemplo</button>
+      <button type="button" class="button primary" id="demo-confirm" hidden>Confirmar importación</button>
+      <button type="button" class="button secondary" id="demo-cancel" hidden>Cancelar</button>
+      <a class="button primary" id="demo-campaigns" href="/questionnaires.html" hidden>Crear campaña</a>
+      <button type="button" class="button secondary" id="demo-credentials" hidden>Credenciales del alumnado</button>
+      <button type="button" class="button secondary" id="demo-reset" hidden>Restablecer demostración</button>
+    </div>
+  </div>
+  <p id="demo-status" role="status"></p>
+  <div id="demo-table"></div>
+</section>
 <section class="design-card"><h2>Incorporar alumnado</h2>
 <p id="source-note"></p><label id="scope-field" hidden>Grupo de destino<select id="scope"></select></label>
-<div class="design-actions"><button class="button secondary" type="button" id="template">Descargar plantilla CSV</button></div>
+<div class="design-actions">
+<button class="button primary" type="button" id="choose-file">Subir CSV</button>
+<button class="button secondary" type="button" id="template">Descargar plantilla CSV</button>
+<input type="file" id="file" accept=".csv,text/csv" aria-label="Archivo CSV (UTF-8)" hidden>
+<span id="file-name"></span><button class="button secondary" type="button" id="preview-file" hidden>Revisar archivo</button></div>
+<details class="csv-help"><summary>Cómo rellenar la plantilla</summary>
 <p>Usa una fila por familiar y repite el ID del alumno. La columna opcional «parentesco» admite padre, madre o tutor/a legal. Si la dejas vacía se conserva el parentesco registrado. Usa fechas AAAA-MM-DD.</p>
 <p>Para registrar un permiso indica «autorizado» o «revocado», la fecha y la referencia del documento. Deja esos campos vacíos para conservar el estado actual.</p>
-<label>Archivo CSV (UTF-8)<input type="file" id="file" accept=".csv,text/csv"></label>
-<button class="button primary" type="button" id="preview-file">Revisar archivo</button>
+<p>Guarda el archivo como CSV en UTF-8. Tamaño máximo de 512 KB y 1.000 filas.</p></details>
 <details id="manual"><summary>Dar de alta o actualizar un alumno manualmente</summary><form id="manual-form"><div id="manual-fields" class="design-fields"></div>
 <fieldset><legend>Familiares del alumno</legend><div id="manual-guardians"></div>
 <button id="add-guardian" class="button secondary" type="button">Añadir otro familiar</button></fieldset>
@@ -24,7 +47,8 @@
 <label>Parentesco con este alumno<select name="parentesco"></select></label>
 <button type="button" class="button ghost" data-remove-guardian>Quitar de la ficha</button></div></template>
 <button class="button secondary" type="submit">Revisar ficha</button></form></details>
-<p id="batch-status" role="status"></p><div id="preview" hidden><h3>Vista previa</h3><p id="summary"></p><ol id="rows"></ol>
+<p id="batch-status" role="status"></p><div id="preview" hidden><h3>Vista previa</h3><p id="summary"></p>
+<div id="csv-table"></div><details id="row-details"><summary>Detalle de los cambios por fila</summary><ol id="rows"></ol></details>
 <div class="design-actions"><button class="button primary" type="button" id="confirm">Confirmar cambios</button>
 <button class="button secondary" type="button" id="report">Descargar informe</button></div></div></section>
 <section class="design-card"><h2>Autorización general de evaluación</h2><p>Comprueba el estado por alumno. La autorización se conserva para las evaluaciones del centro hasta que se registre su retirada.</p>
@@ -35,4 +59,54 @@
 <label>Fecha del documento<input type="date" id="permission-date" required></label>
 <label>Procedencia<input id="source" placeholder="Centro" maxlength="120"></label>
 <label>Referencia de la evidencia externa<input id="evidence" required maxlength="240"></label></div>
-<button class="button primary" type="submit">Guardar cambio de permiso</button></form></section></div></main></body></html>
+<button class="button primary" type="submit">Guardar cambio de permiso</button></form></section></div>
+<dialog id="access-dialog" class="design-dialog" aria-labelledby="access-title" aria-describedby="access-info">
+  <div class="design-row">
+    <h2 id="access-title">Credenciales del alumnado</h2>
+    <button class="button secondary" type="button" id="access-close">Cerrar</button>
+  </div>
+  <p id="access-info">Cada alumno entra con su correo y contraseña en <strong id="access-login"></strong> y elige «Procesos de evaluación». Solo podrá responder si tiene permiso y la sesión está abierta.</p>
+  <div class="design-fields">
+    <label>Grupo<select id="access-group"></select></label>
+    <label>Permiso<select id="access-permission">
+      <option value="">Todos los permisos</option>
+      <option value="ACCEPTED">Autorizado</option><option value="PENDING">Pendiente</option><option value="REVOKED">Revocado</option>
+    </select></label>
+    <button type="button" class="button primary" id="access-download">Descargar CSV</button>
+  </div>
+  <p class="roster-count" id="access-count" role="status"></p>
+  <div class="roster-scroll" role="region" aria-label="Cuentas de prueba" tabindex="0">
+    <table class="enrollment-table" aria-label="Credenciales de prueba">
+      <thead><tr><th scope="col">Alumno y grupo</th><th scope="col">Permiso</th><th scope="col">Correo</th><th scope="col">Contraseña</th></tr></thead>
+      <tbody id="access-rows"></tbody>
+    </table>
+  </div>
+  <p class="design-meta">El CSV incluye las contraseñas de las cuentas filtradas. Entrega a cada alumno solo su acceso. Al restablecer la demo, las claves dejan de funcionar.</p>
+</dialog>
+<dialog id="demo-dialog" class="design-dialog" aria-labelledby="demo-dialog-title" aria-describedby="demo-removal">
+  <h2 id="demo-dialog-title">¿Restablecer la demostración?</h2>
+  <p id="demo-removal">Se eliminará el centro de ejemplo con sus tres grupos, alumnos, familiares, permisos, campañas, respuestas y avisos. Las tabletas vinculadas a estas campañas perderán el acceso.</p>
+  <p>Los demás centros y el banco de preguntas se conservarán. Podrás volver a importar el ejemplo desde cero.</p>
+  <div class="design-actions">
+    <button class="button secondary" type="button" id="demo-keep" autofocus>Cancelar</button>
+    <button class="button primary" type="button" id="demo-remove">Eliminar datos de ejemplo</button>
+  </div>
+</dialog>
+<template id="enrollment-table">
+  <div class="roster-summary"></div>
+  <div class="roster-filters">
+    <label>Grupo<select data-filter="group"><option value="">Todos los grupos</option></select></label>
+    <label>Permiso<select data-filter="status"><option value="">Todos los permisos</option>
+      <option value="ACCEPTED">Autorizado</option><option value="PENDING">Pendiente</option><option value="REVOKED">Revocado</option>
+    </select></label>
+    <label>Buscar<input type="search" placeholder="Alumno, familiar o referencia" data-filter="search"></label>
+  </div>
+  <p class="roster-count" role="status"></p>
+  <div class="roster-scroll" tabindex="0" role="region" aria-label="Listado de alumnado y permisos">
+    <table class="enrollment-table" aria-label="Alumnado, familiares y permisos"><thead><tr>
+      <th scope="col">Alumno</th><th scope="col">Familiares o tutores</th>
+      <th scope="col">Grupo</th><th scope="col">Permiso</th>
+    </tr></thead><tbody></tbody></table>
+  </div>
+</template>
+</main></body></html>

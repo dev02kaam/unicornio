@@ -1,4 +1,5 @@
 /* global apiRequest, sessionReady, getTokenRole, renderRoleNavigation, getApiErrorMessage, populateRelationshipSelect, formatGuardian */
+/* global enrollmentStudents, renderEnrollmentTable, showStudentAccess */
 (() => {
   const el = (id) => document.getElementById(id);
   const fields = {pais:'País',region:'Comunidad o región',provincia:'Provincia',municipio:'Municipio',codigo_centro:'Código del centro',
@@ -8,7 +9,7 @@
   const labels = {year:'Curso académico nuevo',center:'Centro nuevo',group:'Grupo nuevo',student:'Alta de alumno',updateStudent:'Ficha actualizada',
     family:'Alta de tutor',link:'Vínculo familiar',updateRelationship:'Parentesco actualizado',permission:'Cambio de permiso'};
   const statuses = {PENDING:'Pendiente de verificar',ACCEPTED:'Autorizado',REVOKED:'Revocado'};
-  let config, staged, result, students = [], version = 0, rosterVersion = 0;
+  let config, staged, result, students = [], version = 0, rosterVersion = 0, demoToken = null;
   const csvLine = (cells) => cells.map((v) => '"' + String(v).replaceAll('"','""') + '"').join(';');
   function download(name,contents) {
     const url = URL.createObjectURL(new Blob(['\uFEFF',contents],{type:'text/csv;charset=utf-8'}));
@@ -30,6 +31,9 @@
       const {data} = await apiRequest('/enrollment/preview',{method:'POST',headers:{'Content-Type':'application/vnd.unicornio.enrollment+json'},body:JSON.stringify(body)});
       if (current !== version) return;
       result=data; staged=data.valid ? {...body,token:data.token} : null;
+      el('row-details').open = !data.valid;
+      el('csv-table').replaceChildren();
+      if (data.valid) renderEnrollmentTable(el('csv-table'),enrollmentStudents(data.results));
       el('summary').textContent=data.valid ? Object.entries(data.counts).map(([k,n]) => labels[k]+' ('+n+')').join(' · ') || 'Todo está actualizado.' : 'Corrige las filas indicadas y vuelve a revisar el archivo.';
       el('rows').replaceChildren(...data.results.map((r) => {
         const li=document.createElement('li');
@@ -58,8 +62,9 @@
       const {data}=await apiRequest('/enrollment/groups/'+encodeURIComponent(g));
       if (current!==rosterVersion) return;
       students=data;
+      const demoNames=new Map(config.demo?.students?.map((s) => [s.id,s.student]));
       el('permission-student').replaceChildren(new Option('Selecciona un alumno',''),...data.map((s) => new Option(
-        'ID '+s.id+(s.reference?' · Ref. '+s.reference:'')+' · '+statuses[s.status]+(s.date?' · '+s.date:''),s.id)));
+        (demoNames.get(s.id) || 'ID '+s.id)+(s.reference?' · Ref. '+s.reference:'')+' · '+statuses[s.status]+(s.date?' · '+s.date:''),s.id)));
       el('permission-form').hidden=!data.length; el('permission-status').textContent=message || (data.length?'':'Este grupo aún no tiene alumnado.');
     } catch(e) {if(current===rosterVersion)el('permission-status').textContent=getApiErrorMessage(e);}
   }
@@ -73,6 +78,7 @@
       await apiRequest('/enrollment/permission',{method:'PUT',body:JSON.stringify({groupId,studentId:s.id,revision:s.revision,
         status:el('permission-state').value,date:el('permission-date').value,evidence:el('evidence').value,source:el('source').value})});
       invalidate(); await listStudents('Permiso actualizado.');
+      if (config.demo?.scenarioId) await loadGroups();
     } catch(e) {if(e.status===409)await listStudents(getApiErrorMessage(e)); else el('permission-status').textContent=getApiErrorMessage(e);}
     finally {button.disabled=false;}
   };
@@ -89,7 +95,15 @@
       if(!data.length)list.textContent='Todavía no hay autorizaciones externas registradas.';
     }catch(e){if(current===rosterVersion && select.value===id)list.textContent=getApiErrorMessage(e);}
   };
-  el('file').onchange=invalidate; el('scope').onchange=invalidate; el('manual-form').oninput=invalidate;
+  el('choose-file').onclick=() => el('file').click();
+  el('file').onchange=() => {
+    invalidate();
+    const file = el('file').files[0];
+    el('file-name').textContent = file?.name || '';
+    el('preview-file').hidden = !file;
+    if (file) el('preview-file').click();
+  };
+  el('scope').onchange=invalidate; el('manual-form').oninput=invalidate;
   el('preview-file').onclick=async () => {
     const f=el('file').files[0];
     if (!f || f.size>512000) {invalidate();el('batch-status').textContent='Selecciona un CSV de hasta 512 KB.';return;}
@@ -137,7 +151,91 @@
       select.replaceChildren(new Option('Selecciona un grupo',''),...config.groups.map((g)=>new Option(g.label,g.id)));
       select.value=config.groups.some((g)=>g.id===prior)?prior:config.groups.length===1?config.groups[0].id:'';
     }
+    renderDemo();
   }
+
+  async function editPermission(pupil) {
+    el('permission-group').value=pupil.groupId;
+    await listStudents();
+    if (el('permission-group').value !== pupil.groupId) return;
+    const select=el('permission-student');
+    select.value=pupil.id;
+    select.dispatchEvent(new Event('change'));
+    select.focus({preventScroll:true});
+    el('permission-group').scrollIntoView({block:'center'});
+  }
+
+  function renderDemo(preview) {
+    const demo=config.demo;
+    el('demo-panel').hidden=!demo;
+    if (!demo) return;
+    demoToken=preview?.token || null;
+    const loaded=Boolean(demo.scenarioId);
+    el('demo-heading').textContent=loaded ? demo.centerName : preview ? 'Vista previa · '+demo.centerName : 'Probar con un centro de ejemplo';
+    el('demo-intro').textContent=loaded
+      ? 'Cada alumno entra con su cuenta. No hace falta vincular la tableta. La campaña comprueba el permiso y la edad.'
+      : preview ? 'Revisa los tres grupos antes de guardar. Cada alumno aparece una sola vez, aunque tenga dos tutores.'
+      : 'Simula un CSV con 75 alumnos de Primaria y ESO. Podrás revisarlo antes de guardar.';
+    el('demo-load').hidden=loaded || Boolean(preview);
+    el('demo-confirm').hidden=el('demo-cancel').hidden=!preview;
+    el('demo-reset').hidden=!loaded;
+    el('demo-credentials').hidden=!loaded;
+    el('demo-campaigns').hidden=!loaded || config.role!=='PROFESSIONAL';
+    if (loaded) el('demo-campaigns').href='/questionnaires.html?newForCenter='+encodeURIComponent(demo.centerId);
+    el('demo-status').textContent='';
+    if (preview) renderEnrollmentTable(el('demo-table'),enrollmentStudents(preview.results));
+    else if (loaded) renderEnrollmentTable(el('demo-table'),demo.students,editPermission);
+    else el('demo-table').replaceChildren();
+  }
+
+  async function demoAction(action) {
+    const buttons=el('demo-panel').querySelectorAll('button');
+    buttons.forEach((b)=>{b.disabled=true;});
+    const status=el('demo-status');
+    status.textContent=action==='preview' ? 'Preparando la vista previa…' : 'Guardando cambios…';
+    try {
+      if (action==='preview') {
+        const {data}=await apiRequest('/enrollment/demo/preview');
+        renderDemo(data);
+        return;
+      }
+      const body=action==='confirm' ? {token:demoToken} : {scenarioId:config.demo.scenarioId};
+      await apiRequest('/enrollment/demo/'+action,{method:'POST',body:JSON.stringify(body)});
+      invalidate();
+      await loadGroups();
+      await listStudents();
+      status.textContent=action==='confirm' ? 'Importación confirmada. Ya puedes usar los tres grupos.'
+        : 'Demostración restablecida. Puedes volver a cargar el ejemplo.';
+    } catch (error) {
+      if (error.status===409) await loadGroups().catch(()=>{});
+      status.textContent=getApiErrorMessage(error);
+    } finally {
+      buttons.forEach((b)=>{b.disabled=false;});
+      if (action==='preview' && demoToken) {
+        el('demo-confirm').focus({preventScroll:true});
+        el('demo-panel').scrollIntoView({block:'start'});
+      }
+    }
+  }
+  el('demo-load').onclick=() => demoAction('preview');
+  el('demo-credentials').onclick=async () => {
+    const button=el('demo-credentials'), status=el('demo-status');
+    const scenarioId=config.demo.scenarioId;
+    button.disabled=true;
+    status.textContent='Preparando las cuentas del alumnado…';
+    try {
+      const {data}=await apiRequest('/enrollment/demo/credentials',{method:'POST',body:JSON.stringify({scenarioId})});
+      if (config.demo?.scenarioId !== scenarioId) return;
+      status.textContent='';
+      showStudentAccess(data, (rows) => download('credenciales-demo.csv',rows.map(csvLine).join('\r\n')));
+    } catch (error) { status.textContent=getApiErrorMessage(error); }
+    finally { button.disabled=false; }
+  };
+  el('demo-cancel').onclick=() => { renderDemo(); el('demo-load').focus(); };
+  el('demo-confirm').onclick=() => demoAction('confirm');
+  el('demo-reset').onclick=() => el('demo-dialog').showModal();
+  el('demo-keep').onclick=() => el('demo-dialog').close();
+  el('demo-remove').onclick=() => { el('demo-dialog').close(); demoAction('reset'); };
   async function init() {
     await sessionReady; const role=getTokenRole();
     if(!role){location.replace('/login.html');return;}

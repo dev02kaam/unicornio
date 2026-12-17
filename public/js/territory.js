@@ -89,7 +89,7 @@ function addRoster(container, group, open) {
   }
   item.append(meta);
   if (getTokenRole() === 'PROFESSIONAL') {
-    const button = node('button','Asignar tabletas');
+    const button = node('button',group.demoAccounts ? 'Reparto de tabletas' : 'Asignar tabletas');
     button.type = 'button';
     button.className = 'button secondary';
     button.onclick = () => window.openTabletAssignments(group);

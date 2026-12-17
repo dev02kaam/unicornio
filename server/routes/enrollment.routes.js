@@ -1,5 +1,5 @@
 const express = require('express');
-const { batch, confirmation, permission } = require('../schemas/enrollment.schemas');
+const { batch, confirmation, permission, demoConfirmation, demoScenario } = require('../schemas/enrollment.schemas');
 const { paramsSchema, emptyQuerySchema } = require('../schemas/common.schemas');
 const { authMiddleware } = require('../middlewares/auth.middleware');
 const { requireRole } = require('../middlewares/role.middleware');
@@ -21,6 +21,13 @@ enrollmentRouter.get('/students/:id/evaluation-permission', requireRole(['FAMILY
   reply((req) => service.familyEvaluationPermission(req.user,req.params.id)));
 enrollmentRouter.use(requireRole(['ADMIN','PROFESSIONAL']));
 enrollmentRouter.get('/options',reply((req) => service.options(req.user)));
+enrollmentRouter.get('/demo/preview',validateRequest({query:emptyQuerySchema}),reply((req) => service.importExample(req.user)));
+enrollmentRouter.post('/demo/confirm',validateRequest({body:demoConfirmation}),
+  reply((req) => service.importExample(req.user,req.body.token)));
+enrollmentRouter.post('/demo/credentials',validateRequest({body:demoScenario}),
+  reply((req) => service.exampleCredentials(req.user,req.body.scenarioId)));
+enrollmentRouter.post('/demo/reset',validateRequest({body:demoScenario}),
+  reply((req) => service.resetExample(req.user,req.body.scenarioId)));
 enrollmentRouter.get('/groups/:id',reply((req) => service.roster(req.user,req.params.id)));
 enrollmentRouter.get('/groups/:id/students/:student/history',reply((req) => service.permissionHistory(req.user,req.params.id,req.params.student)));
 enrollmentRouter.put('/permission',validateRequest({body:permission}),reply((req) => service.updatePermission(req.user,req.body)));

@@ -96,23 +96,32 @@ async function plan(actor, id) {
   questionnaires.ensureQuestionnairePilotAvailable();
   return database.transaction(async (client) => {
     const campaign = await campaignForOwner(client,actor,id,true);
-    const eligible = new Map((campaign.editable ? await participants(client,campaign) : []).filter(available).map((p) => [p.student_id,p.student_name]));
+    const roster = campaign.editable ? await participants(client,campaign) : [];
     const history = (await client.query(`select id,student_id as "studentId",tablet_number as number,assigned_at as "assignedAt",
       coalesce(ended_at,case when not $2 then coalesce(least($3::timestamptz,$4::timestamptz),$5::timestamptz) end) as "endedAt"
       from unicornio_tablet_assignments where campaign_id=$1 order by assigned_at desc,id`,
     [id,campaign.editable,campaign.closed_at,campaign.live_expires_at,campaign.updated_at])).rows;
     const active = new Map(history.filter((a) => campaign.editable && !a.endedAt).map((a) => [a.studentId,a]));
+    const exampleId = env.appProfile === 'demo' && !env.realDataPilotEnabled
+      && database.state.groups.find((g) => g.id === campaign.group_id)?.demoEnrollmentId;
+    const accounts = new Map(exampleId ? database.state.users.filter((u) => u.demoEnrollmentId === exampleId
+      && u.isActive && u.role === 'STUDENT' && u.passwordHash).map((u) => [u.id,u.email]) : []);
+    // El reparto físico no cambia cuando alguien termina o pide ayuda.
+    const byAccount = exampleId && !active.size && roster.every((p) => accounts.has(p.student_id));
+    const eligible = new Map(roster.filter((p) => byAccount || available(p)).map((p) => [p.student_id,p.student_name]));
     const used = new Set([...active.values()].map((a) => a.number));
     let number = 1;
     const students = [...eligible.keys()].sort((a,b) => collator.compare(eligible.get(a),eligible.get(b)) || collator.compare(a,b))
       .map((studentId) => {
         const assignment = active.get(studentId);
         while (used.has(number)) number++;
-        return { studentId, number: assignment?.number || number++, revision: assignment?.id || null, eligible: true };
+        return { studentId, number: assignment?.number || number++, revision: assignment?.id || null, eligible: true,
+          ...(byAccount ? {name:eligible.get(studentId), email:accounts.get(studentId)} : {}) };
       });
     for (const a of active.values()) if (!eligible.has(a.studentId)) students.push({ studentId:a.studentId,
       number:a.number, revision:a.id, eligible:false });
-    return { students, history, editable: campaign.editable, status: campaign.display_status, title: campaign.title };
+    return { students, history, editable: campaign.editable, status: campaign.display_status, title: campaign.title,
+      ...(byAccount ? {byAccount:true} : {}) };
   });
 }
 

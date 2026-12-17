@@ -737,21 +737,34 @@ async function initialize() {
   } finally {
     if (getToken()) setBodyReady();
   }
-  let readingReceipt = false;
-  async function refreshReceipt() {
-    if (readingReceipt || document.hidden || !navigator.onLine || helpView.hidden || !state.helpParticipantId || state.helpConfirmed) return;
-    readingReceipt = true;
+  let readingAssignments = false;
+  async function refreshAssignments() {
+    const waitingForReceipt = !helpView.hidden && state.helpParticipantId && !state.helpConfirmed;
+    if (readingAssignments || document.hidden || !navigator.onLine
+        || (assignmentView.hidden && runnerView.hidden && !waitingForReceipt)) return;
+    readingAssignments = true;
     try {
       const {data} = await readLiveStatus('/me/questionnaire-assignments');
-      const assignment = data.assignments.find((entry) => entry.id === state.helpParticipantId);
-      if (assignment?.status === 'HELP_REQUESTED') showRegisteredHelp(assignment.id, assignment.helpReceived);
+      const previous = currentAssignment();
+      state.assignments = data.assignments;
+      if (!assignmentView.hidden) {
+        const next = currentAssignment();
+        if (previous?.id !== next?.id || previous?.status !== next?.status
+            || assignmentEmpty.hidden !== Boolean(next)) renderAssignments();
+      } else if (!runnerView.hidden) {
+        const attempt = state.assignments.find((entry) => entry.id === state.attempt?.participantId);
+        if (!attempt || attempt.status === 'CANCELLED' || attempt.campaignStatus !== 'LIVE') renderAssignments();
+      } else if (waitingForReceipt && !helpView.hidden) {
+        const assignment = state.assignments.find((entry) => entry.id === state.helpParticipantId);
+        if (assignment?.status === 'HELP_REQUESTED') showRegisteredHelp(assignment.id, assignment.helpReceived);
+      }
     } catch (error) {
       if (error.status === 401) handleError(error);
-    } finally { readingReceipt = false; }
+    } finally { readingAssignments = false; }
   }
-  setInterval(refreshReceipt, 4000);
-  window.addEventListener('online', refreshReceipt);
-  document.addEventListener('visibilitychange', refreshReceipt);
+  setInterval(refreshAssignments, 4000);
+  window.addEventListener('online', refreshAssignments);
+  document.addEventListener('visibilitychange', refreshAssignments);
 }
 
 function showConnectionWarning() {
