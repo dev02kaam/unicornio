@@ -76,6 +76,30 @@
       </section>
     </main>
 
+    <section id="invite-modal" class="modal" hidden aria-hidden="true">
+      <div class="modal__backdrop" data-close-modal="invite-modal"></div>
+      <div class="modal__panel modal__panel--small" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+        <div class="modal__header">
+          <h2 id="invite-title">Activar cuenta</h2>
+          <button class="button secondary" type="button" data-close-modal="invite-modal">Cerrar</button>
+        </div>
+        <form id="invite-form" class="stack">
+          <label>
+            <span>Correo de acceso</span>
+            <input name="email" type="email" maxlength="254" autocomplete="off" required />
+          </label>
+          <p class="field-note">Comprueba la identidad del destinatario. Entrégale el enlace en privado por el canal acordado con el centro. Es de un solo uso y caduca en 24 horas.</p>
+          <p class="error" id="invite-error" role="alert" hidden></p>
+          <button class="button primary" type="submit">Generar enlace</button>
+          <label id="invite-result" hidden>
+            <span>Enlace de activación</span>
+            <input name="link" type="text" autocomplete="off" readonly />
+          </label>
+          <p id="invite-note" class="field-note" role="status" hidden>Copia el enlace antes de cerrar. La aplicación no envía correos.</p>
+        </form>
+      </div>
+    </section>
+
     <section id="user-form-modal" class="modal" hidden aria-hidden="true">
       <div class="modal__backdrop" data-close-modal="user-form-modal"></div>
       <div class="modal__panel modal__panel--small" role="dialog" aria-modal="true" aria-labelledby="user-form-title">
@@ -116,6 +140,11 @@
             <span>Centro</span>
             <select id="user-center" name="schoolId"></select>
             <small class="field-note">Para alumnos, profesores y profesionales.</small>
+          </label>
+          <label id="user-group-field" hidden>
+            <span>Grupo</span>
+            <select id="user-group" name="groupId"></select>
+            <small class="field-note">Para cambiar de grupo a un alumno ya asignado, usa Traslados.</small>
           </label>
           <label id="user-birth-date-field" hidden>
             <span>Fecha de nacimiento</span>

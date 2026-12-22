@@ -17,7 +17,10 @@ const defaultClient = {
         new URL(config.issuer),
         config.clientId,
         config.clientSecret || undefined,
-      ));
+      )).catch((error) => {
+        configurationPromise = null;
+        throw error;
+      });
     }
     return configurationPromise;
   },
@@ -41,8 +44,12 @@ const defaultClient = {
   },
 };
 
+function isOidcConfigured(config) {
+  return Boolean(config?.enabled && config.issuer && config.clientId && config.audience && config.redirectUri);
+}
+
 function assertOidcConfigured(config) {
-  if (!config?.issuer || !config.clientId || !config.audience || !config.redirectUri) {
+  if (!isOidcConfigured(config)) {
     throw new AppError('OIDC no esta configurado.', 503, null, 'SERVICE_UNAVAILABLE');
   }
 }
@@ -128,6 +135,8 @@ async function completeOidcLogin(currentUrl, session, options = {}) {
 
 module.exports = {
   OIDC_ATTEMPT_TTL_MS,
+  isOidcConfigured,
+  assertOidcConfigured,
   beginOidcLogin,
   completeOidcLogin,
   hasExactAudience,

@@ -20,8 +20,20 @@
           <img src="/assets/brand/logo_proyecto_unicornio_horizontal_limpio.png" alt="Proyecto Unicornio — Escuchar antes. Cuidar mejor." />
         </a>
         <div class="login-form-column">
-          <h1>Hola, qué alegría verte</h1>
-          <p>Entra en tu espacio seguro. Tu compañero Unicornio te está esperando.</p>
+          <h1 id="login-title">Hola, qué alegría verte</h1>
+          <p id="login-intro">Entra en tu espacio seguro. Tu compañero Unicornio te está esperando.</p>
+          <template id="activation-template">
+            <form id="activation-form" class="stack">
+              <label>
+                <span>Tu nueva contraseña</span>
+                <input id="activation-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required />
+              </label>
+              <p class="field-note">Usa al menos 8 caracteres.</p>
+              <p id="activation-error" class="error" role="alert" aria-live="assertive" hidden></p>
+              <button type="submit" class="button primary">Activar mi cuenta</button>
+              <a href="/login.html">Volver al inicio de sesión</a>
+            </form>
+          </template>
           <form id="login-form" class="stack">
             <label>
               <span>Email</span>
@@ -31,13 +43,14 @@
               <span>Contraseña</span>
               <input type="password" name="password" placeholder="Introduce tu contraseña" autocomplete="current-password" minlength="8" required />
             </label>
-            <label class="login-remember-row">
-              <input type="checkbox" name="remember" />
-              <span>Recordarme en este dispositivo</span>
+            <label id="login-admin" hidden>
+              <span>Código de administración</span>
+              <input type="text" name="mfaCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Solo para administración" disabled />
             </label>
-            <p class="field-note login-device-note">Déjalo desmarcado si compartes este ordenador en casa o en el cole.</p>
             <p id="login-error" class="error" role="alert" aria-live="assertive" tabindex="-1" hidden></p>
             <button id="login-submit" class="button primary" type="submit">Entrar con mi compañero</button>
+            <a id="login-staff" class="button ghost" href="/api/auth/oidc/start" hidden>Acceso del personal</a>
+            <p id="login-methods-note" class="field-note" role="status" hidden>Faltan opciones de acceso. Recarga la página para volver a intentarlo.</p>
           </form>
         </div>
         <div class="login-character-stage" data-login-theme="luna">

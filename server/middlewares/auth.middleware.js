@@ -8,7 +8,7 @@ const { loadDashboardReadCollections } = require('../repositories/dashboard-read
 
 function needsDashboardReadCollections(req) {
   return ['GET', 'HEAD'].includes(req.method)
-    && /^\/api\/(?:auth\/(?:me|session)$|users(?:\/|$)|centers(?:\/|$)|groups(?:\/|$)|academic-years(?:\/|$)|consents(?:\/|$)|legal-text-versions(?:\/|$)|students\/[^/]+\/consent-status$)/.test(req.originalUrl.split('?')[0]);
+    && /^\/api\/(?:auth\/(?:me|session)$|deletion-impact\/users\/|users(?:\/|$)|centers(?:\/|$)|groups(?:\/|$)|academic-years(?:\/|$)|consents(?:\/|$)|legal-text-versions(?:\/|$)|students\/[^/]+\/consent-status$)/.test(req.originalUrl.split('?')[0]);
 }
 
 async function authenticateRequest(req, _res, next, { config, repository }) {

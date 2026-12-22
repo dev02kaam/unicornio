@@ -1,8 +1,8 @@
 # Entrega de PostgreSQL · Proyecto Unicornio
 
-El paquete `entrega-migracion-bbdd-001-023.zip` contiene el esquema y los cambios de datos de las 23 migraciones. Se puede partir de una base vacía o de un historial consecutivo y conocido, incluidas las versiones 009 y 014. El destino es `023-family-access`.
+El paquete `entrega-migracion-bbdd-001-024.zip` contiene el esquema y los cambios de datos de las 24 migraciones. Se puede partir de una base vacía o de un historial consecutivo y conocido, incluidas las versiones 009 y 014. El destino es `024-invitation-activation`.
 
-Para el equipo de BBDD basta este ZIP. Los paquetes anteriores 001–009 y 015–023 son históricos. Entre ambos faltaban las migraciones 010–014. Evita encadenarlos.
+Para el equipo de BBDD basta este ZIP. Los paquetes anteriores se conservan como históricos. Una instalación con la versión 023 solo necesita el cambio 024. Evita encadenarlos.
 
 ## Antes de cambiar la base
 
@@ -18,13 +18,13 @@ Ambas vías usan las migraciones de `server/migrations/index.js`. Ejecuta solo u
 
 ### Opción A · pgAdmin o psql
 
-Con la sesión del rol DDL en la base y el esquema previstos, ejecuta completo `migracion-unicornio-001-023.sql` en la herramienta de consultas de pgAdmin. Con psql y la conexión ya configurada puedes usar el siguiente comando.
+Con la sesión del rol DDL en la base y el esquema previstos, ejecuta completo `migracion-unicornio-001-024.sql` en la herramienta de consultas de pgAdmin. Con psql y la conexión ya configurada puedes usar el siguiente comando.
 
 ```sh
-psql -X -v ON_ERROR_STOP=1 -f migracion-unicornio-001-023.sql
+psql -X -v ON_ERROR_STOP=1 -f migracion-unicornio-001-024.sql
 ```
 
-El SQL comprueba el historial, omite el tramo ya aplicado y agrupa todos los cambios pendientes en una transacción. Mantiene los bloqueos hasta el final. Si falla, revisa el primer error y ejecuta `ROLLBACK` si la sesión sigue en una transacción abortada. La última consulta debe indicar 23 migraciones en la base y el esquema previstos.
+El SQL comprueba el historial, omite el tramo ya aplicado y agrupa todos los cambios pendientes en una transacción. Mantiene los bloqueos hasta el final. Si falla, revisa el primer error y ejecuta `ROLLBACK` si la sesión sigue en una transacción abortada. La última consulta debe indicar 24 migraciones en la base y el esquema previstos.
 
 ### Opción B · Ejecutor de la aplicación
 
@@ -36,7 +36,7 @@ Ejecuta `npm run migrate`. El ejecutor consulta el historial por identificador y
 
 Ejecuta `docs/postcheck-migracion-bbdd.sql`. En pgAdmin puedes ejecutar cada consulta por separado para ver todos los resultados.
 
-- Deben aparecer 23 versiones y cero filas en las dos consultas de diferencias. Estas comprueban los identificadores y una selección de tablas, columnas, índices y políticas recientes.
+- Deben aparecer 24 versiones y cero filas en las dos consultas de diferencias. Estas comprueban los identificadores y una selección de tablas, columnas, índices y políticas recientes.
 - Comprueba `pgcrypto`, las cinco tablas con RLS habilitado y forzado, sus políticas y los tres índices listados. Debe haber como máximo un administrador activo.
 - Comprueba los contadores de recifrado, que incluyen los valores heredados aún en claro. Si RLS limita la visibilidad del rol, la consulta devuelve `NULL` y BBDD debe verificar los totales con un procedimiento autorizado. Mantén la activación detenida hasta confirmar ambos ceros y resolver cualquier dato de negocio heredado. Conserva las políticas de acceso durante la revisión.
 - Repite la comprobación de privilegios con el rol de aplicación. Debe ser `NOBYPASSRLS`, sin DDL ni permisos de `UPDATE` o `DELETE` en `unicornio_audit_events`. Revisa también los permisos de las tablas nuevas.
@@ -51,5 +51,6 @@ Ejecuta `docs/postcheck-migracion-bbdd.sql`. En pgAdmin puedes ejecutar cada con
 | 015–018 | Banco de preguntas, audios, procesos de evaluación, categorías, territorio y traslados |
 | 019–021 | Tabletas, altas, permisos externos, historial y procedencia |
 | 022–023 | Revisión de alertas, confirmación de ayuda y acceso familiar por vínculo vigente |
+| 024 | Activación por invitación de una ficha existente sin duplicar permisos ni vínculos |
 
 La creación de base, roles, permisos y secretos corresponde a BBDD. El paquete excluye semillas, datos personales, grabaciones y contenido del banco. Los datos del banco y los MP3 se distribuyen con la aplicación. La conversión de datos heredados y el recifrado pendiente se gestionan por separado. Nunca ejecutes la semilla de demo sobre datos reales.

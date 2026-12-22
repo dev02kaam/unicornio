@@ -19,7 +19,7 @@ Las migraciones 004-009 crean usuarios, centros, grupos, asignaciones, vinculos 
 
 Por defecto, el rol DDL, el rol de aplicacion y los roles de mantenimiento/retencion son distintos. El rol de aplicacion no debe tener `BYPASSRLS`, DDL ni permisos de update/delete sobre auditoria. `ALLOW_SHARED_DATABASE_ROLE=true` permite un unico usuario solo para el despliegue inicial sin datos reales y queda prohibido al activar el piloto real.
 
-Las migraciones 010–014 añaden versiones por edad, varias áreas por campaña y políticas para las operaciones internas. Las 015–018 incorporan el banco, el diseño de procesos, las categorías y los traslados. Las 019–023 cubren el aula, las altas, la autorización externa, la revisión de alertas y el acceso familiar. La [guía de BBDD](entrega-migracion-bbdd.md) describe la instalación y las verificaciones.
+Las migraciones 010–014 añaden versiones por edad, varias áreas por campaña y políticas para las operaciones internas. Las 015–018 incorporan el banco, el diseño de procesos, las categorías y los traslados. Las 019–023 cubren el aula, las altas, la autorización externa, la revisión de alertas y el acceso familiar. La 024 vincula la activación por invitación con la ficha importada. La [guía de BBDD](entrega-migracion-bbdd.md) describe la instalación y las verificaciones.
 
 ## Datos sensibles
 

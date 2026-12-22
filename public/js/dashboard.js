@@ -370,7 +370,7 @@ function renderAdminUsersTable() {
           return `
             <td class="table-cell-actions">
               <button class="button ghost table-row-action" type="button" data-row-user="${escapeDashboardMarkup(user.id)}">Editar</button>
-              <button class="button ghost table-row-action" type="button" data-dashboard-delete-user="${escapeDashboardMarkup(user.id)}">Eliminar</button>
+              ${user.isActive && user.role !== 'ADMIN' ? `<button class="button ghost table-row-action" type="button" data-dashboard-delete-user="${escapeDashboardMarkup(user.id)}">Dar de baja</button>` : ''}
             </td>
           `;
         }
@@ -1435,11 +1435,13 @@ async function deleteDashboardUser(userId) {
 
   try {
     const response = await apiRequest(`/deletion-impact/users/${encodeURIComponent(userId)}`);
+    const disable = response.data.impact.action === 'desactivar';
     const confirmed = await showDestructiveActionConfirm({
-      title: `Eliminar a ${user.name}`,
-      description: 'Esta cuenta se eliminará definitivamente. Los registros vinculados que permanezcan mostrarán un aviso de referencia eliminada.',
+      title: `${disable ? 'Desactivar' : 'Eliminar'} a ${user.name}`,
+      description: disable ? 'La cuenta dejará de tener acceso. Se conservarán su historial y sus vínculos.'
+        : 'Esta cuenta se eliminará definitivamente. Los registros vinculados que permanezcan mostrarán un aviso de referencia eliminada.',
       effects: response.data.impact.effects || [],
-      confirmLabel: 'Sí, eliminar usuario',
+      confirmLabel: disable ? 'Sí, desactivar cuenta' : 'Sí, eliminar usuario',
     });
     if (!confirmed) return;
 

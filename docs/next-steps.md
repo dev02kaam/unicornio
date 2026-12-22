@@ -10,6 +10,18 @@
 
 El reparto de tabletas del bloque 10 propone números por orden alfabético solo al alumnado habilitado para la sesión. El profesional relaciona los dispositivos con la lista y entrega las tabletas identificadas físicamente. El alumno puede empezar sin introducir un número.
 
+## Ensayo del acceso individual en una copia de producción
+
+Usa datos ficticios y la migración 024. La demo conserva su propio sistema de credenciales.
+
+1. Entra como administrador y abre **Usuarios**. Busca la ficha importada. Para el alumnado comprueba el centro y el grupo. Para una familia comprueba el correo y los hijos vinculados.
+2. Pulsa **Invitar** en la fila de la persona que necesite acceso individual. Esta acción aparece en cuentas activas sin contraseña que ya tienen grupo o un hijo activo. Si el alumno solo usa la tableta supervisada, puede continuar con el emparejamiento habitual.
+3. Comprueba el destinatario. Si la ficha del alumno tiene un correo provisional, introduce el correo de acceso. Pulsa **Generar enlace**. Cópialo antes de cerrar y entrégalo en privado por el canal acordado. La aplicación no envía correos. El enlace caduca en 24 horas.
+4. Abre el enlace en una sesión independiente, crea la contraseña y pulsa **Activar mi cuenta**. Entra con el correo indicado. Verifica que se mantienen el grupo, los permisos y los vínculos anteriores. Repetir el enlace tras la activación debe fallar. Un permiso revocado debe seguir revocado.
+5. Para el personal, prueba **Acceso del personal** con el proveedor de identidad configurado para el ensayo. Con la política del piloto real, prueba también el código de seis cifras de la cuenta de administración. Comprueba el cierre de sesión de cada perfil.
+
+En producción, **Dar de baja** desactiva el acceso y conserva la ficha. Antes de dar de baja a un profesional, cierra las campañas activas y transfiere los avisos pendientes. Usa **Traslados** para mover al alumnado ya asignado.
+
 ## Demostración de permisos y campañas
 
 Usar la [demo local aislada](../README.md#demo-local-aislada) con `APP_PROFILE=demo`, `REAL_DATA_PILOT_ENABLED=false` y los cuestionarios habilitados. La cuenta `profesional@unicornio.local` puede hacer el recorrido entero. Administración también puede cargar y restablecer el ejemplo. Las acciones de demostración están deshabilitadas en producción.

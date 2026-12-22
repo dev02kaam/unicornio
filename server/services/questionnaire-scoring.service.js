@@ -1,3 +1,8 @@
+function scoredPoints(rawPoints, reversed) {
+  if (rawPoints == null) return null;
+  return reversed ? 3 - Number(rawPoints) : Number(rawPoints);
+}
+
 function normalizeAnswers(definition, answers) {
   const values = new Map();
   (answers || []).forEach((answer) => {
@@ -21,7 +26,7 @@ function normalizeAnswers(definition, answers) {
       value: option.value,
       label: option.label,
       rawPoints,
-      points: reverseQuestionNumbers.has(question.number) ? 3 - rawPoints : rawPoints,
+      points: scoredPoints(rawPoints, reverseQuestionNumbers.has(question.number)),
     };
   });
 }
@@ -151,6 +156,7 @@ function evaluateQuestionnaireSubmission(definition, answers) {
 }
 
 module.exports = {
+  scoredPoints,
   normalizeAnswers,
   getBand,
   matchesSentinelRule,

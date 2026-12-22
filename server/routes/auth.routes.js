@@ -6,6 +6,7 @@ const {
   logoutController,
   changePasswordController,
   csrfController,
+  loginMethodsController,
   sessionController,
   oidcStartController,
   oidcCallbackController,
@@ -34,6 +35,7 @@ authRouter.post('/oidc/callback', oidcFormParser, validateRequest({ body: oidcCa
 authRouter.post('/register', validateRequest({ body: registerBodySchema }), registerController);
 authRouter.post('/login', loginLimiter, validateRequest({ body: loginBodySchema }), loginController);
 authRouter.get('/csrf', csrfController);
+authRouter.get('/login-methods', loginMethodsController);
 authRouter.get('/session', authMiddleware, sessionController);
 authRouter.get('/me', authMiddleware, meController);
 authRouter.post('/activity', authMiddleware, validateRequest({ body: emptyBodySchema }), (req, res) => {

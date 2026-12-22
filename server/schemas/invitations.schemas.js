@@ -17,7 +17,12 @@ const invitationAcceptBodySchema = z.object({
   password: z.string().min(8).max(128),
 }).strict();
 
+const activationBodySchema = invitationTokenParamsSchema.extend({
+  password: invitationAcceptBodySchema.shape.password,
+});
+
 module.exports = {
+  activationBodySchema,
   invitationCreateBodySchema,
   invitationTokenParamsSchema,
   invitationAcceptBodySchema,

@@ -6,6 +6,7 @@ const oidcRepository = require('../server/repositories/oidc.repository');
 const { database } = require('../server/config/database');
 
 const config = {
+  enabled: true,
   issuer: 'https://idp.example.test',
   clientId: 'unicornio-client',
   clientSecret: 'test-only',
@@ -14,6 +15,12 @@ const config = {
   mfaAcrValues: ['http://schemas.openid.net/pape/policies/2007/06/multi-factor'],
   autoLinkVerifiedEmail: true,
 };
+
+test('OIDC desactivado rechaza el inicio y la respuesta aunque se conserven las credenciales', async () => {
+  const options = { config:{ ...config, enabled:false }, client:{} };
+  await assert.rejects(beginOidcLogin({}, options), { statusCode:503 });
+  await assert.rejects(completeOidcLogin(new URL(config.redirectUri), {}, options), { statusCode:503 });
+});
 
 test('OIDC start genera PKCE S256, state y nonce ligados a la sesion', async () => {
   const client = {

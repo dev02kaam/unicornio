@@ -73,6 +73,7 @@ async function acceptInvitation(token, data, options = {}) {
   const user = await repository.consumeInvitation({
     tokenHash: hashInvitationToken(token),
     name: String(data.name || '').trim(),
+    activationOnly: options.activationOnly === true,
     passwordHash,
     now: options.now ? options.now() : new Date(),
   });

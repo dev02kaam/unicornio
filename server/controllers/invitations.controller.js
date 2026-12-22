@@ -19,4 +19,13 @@ async function acceptInvitationController(req, res, next) {
   }
 }
 
-module.exports = { createInvitationController, acceptInvitationController };
+async function activateAccountController(req, res, next) {
+  try {
+    const user = await acceptInvitation(req.body.token, req.body, { activationOnly:true });
+    return sendSuccess(res, { user }, 'Cuenta activada.', 201);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { createInvitationController, acceptInvitationController, activateAccountController };

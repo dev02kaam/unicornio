@@ -49,7 +49,8 @@
       if (!alert) return hide();
       if (pending?.id === alert.id && pending.receipt === alert.receipt && pending.total === alert.total) return;
       pending = alert;
-      title.textContent = alert.type === 'MANUAL_HELP' ? 'Un alumno ha pedido ayuda' : 'Alerta de evaluación';
+      title.textContent = alert.type === 'MANUAL_HELP' ? 'Un alumno ha pedido ayuda'
+        : alert.type === 'AUTOMATED_ESCALATION' ? 'Alerta de evaluación · Prioridad crítica' : 'Alerta de evaluación';
       message.textContent = alert.total > 1 ? `Tienes ${alert.total} avisos pendientes de confirmar.` : 'Pendiente de tu confirmación.';
       link.href = '/questionnaires.html?' + new URLSearchParams({campaignId: alert.campaignId, alertId: alert.id});
       errorMessage.hidden = true;

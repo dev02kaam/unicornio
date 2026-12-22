@@ -4,6 +4,7 @@ const assignmentView = document.getElementById('assignment-view');
 const assignmentIntro = document.getElementById('assignment-intro');
 const assignmentList = document.getElementById('assignment-list');
 const assignmentEmpty = document.getElementById('assignment-empty');
+const emptyMessage = assignmentEmpty.textContent;
 const runnerView = document.getElementById('runner-view');
 const completionView = document.getElementById('completion-view');
 const completionMessage = document.getElementById('completion-message');
@@ -49,8 +50,7 @@ const studentLogoutButton = document.getElementById('student-logout-button');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const classroomMode = location.pathname === '/aula.html';
 function runnerRequest(path, options) {
-  if (!classroomMode) return apiRequest(path, options);
-  return timedApiRequest('/aula' + path, options, 15000);
+  return timedApiRequest(classroomMode ? '/aula' + path : path, options, 15000);
 }
 
 const QUESTION_AUDIO_ASSETS = Object.freeze({
@@ -171,18 +171,24 @@ function handleError(error) {
   return false;
 }
 
-function currentAssignment() {
-  const now = Date.now();
-  const available = state.assignments.filter((assignment) => (
-    assignment.campaignStatus === 'LIVE'
+function isAvailable(assignment) {
+  return assignment?.campaignStatus === 'LIVE'
     && ['AVAILABLE', 'IN_PROGRESS'].includes(assignment.status)
-    && (!assignment.liveExpiresAt || new Date(assignment.liveExpiresAt).getTime() > now)
-  ));
+    && (!assignment.liveExpiresAt || new Date(assignment.liveExpiresAt).getTime() > Date.now());
+}
+
+function currentAssignment() {
+  const available = state.assignments.filter(isAvailable);
   return available.find((assignment) => assignment.status === 'IN_PROGRESS') || available[0];
 }
 
 function renderAssignments() {
+  const ended = Boolean(state.attempt);
+  state.attempt = null;
   const assignment = currentAssignment();
+  assignmentEmpty.textContent = ended && !assignment
+    ? 'Esta sesión ha terminado. Si necesitas continuar, habla con el profesional que está contigo.'
+    : emptyMessage;
   showOnly(assignmentView);
   assignmentIntro.hidden = !assignment;
   assignmentEmpty.hidden = Boolean(assignment);
@@ -393,12 +399,15 @@ function renderQuestion({ autoplay = true } = {}) {
 }
 
 async function startAttempt(participantId) {
+  if (state.starting) return;
+  state.starting = true;
   try {
     const response = await runnerRequest(`/questionnaire-participants/${encodeURIComponent(participantId)}/attempts`, {
       method: 'POST',
       body: '{}',
     });
     const data = response.data;
+    if (!state.assignments.some((a) => a.id === participantId && isAvailable(a))) return;
     state.attempt = data.attempt;
     history.replaceState({ ...history.state, questionnaireParticipant: participantId }, '');
     state.helpParticipantId = null;
@@ -409,6 +418,11 @@ async function startAttempt(participantId) {
     state.pendingAnswers = new Map();
     state.pendingSaves = new Map();
     state.savePromise = Promise.resolve();
+    nextQuestionButton.disabled = false;
+    finishQuestionnaireButton.disabled = false;
+    confirmFinishButton.disabled = false;
+    confirmHelpButton.disabled = false;
+    runnerSaveStatus.textContent = '';
     const unansweredIndex = state.definition.questions.findIndex(
       (question) => !state.answers.has(question.number),
     );
@@ -417,11 +431,13 @@ async function startAttempt(participantId) {
     renderQuestion({ autoplay: true });
     setCompanionSupport();
   } catch (error) {
-    if (classroomMode && isConnectionError(error)) {
+    if (isConnectionError(error)) {
       showConnectionWarning();
     } else if (!handleError(error)) {
       showGate(getApiErrorMessage(error));
     }
+  } finally {
+    state.starting = false;
   }
 }
 
@@ -437,6 +453,8 @@ function updateProgress() {
 }
 
 function queueSave(questionNumber, value) {
+  const attempt = state.attempt;
+  if (!attempt) return Promise.resolve();
   if (!value) {
     return state.savePromise;
   }
@@ -452,11 +470,12 @@ function queueSave(questionNumber, value) {
   runnerSaveStatus.textContent = 'Guardando…';
   state.savingQuestion = questionNumber;
   const operation = state.savePromise
-    .then(() => runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/answers`, {
+    .then(() => state.attempt === attempt && runnerRequest(`/questionnaire-attempts/${encodeURIComponent(attempt.id)}/answers`, {
       method: 'PUT',
       body: JSON.stringify({ questionNumber, value }),
     }))
     .then(() => {
+      if (state.attempt !== attempt) return;
       state.answers.set(questionNumber, value);
       if (state.pendingSaves.get(questionNumber) === operation) {
         state.pendingAnswers.delete(questionNumber);
@@ -466,8 +485,9 @@ function queueSave(questionNumber, value) {
       updateProgress();
     })
     .catch((error) => {
+      if (state.attempt !== attempt) return;
       if (state.pendingSaves.get(questionNumber) !== operation) throw error;
-      if (classroomMode && isConnectionError(error)) {
+      if (isConnectionError(error)) {
         runnerSaveStatus.textContent = 'Pendiente de guardar';
         showConnectionWarning();
       } else {
@@ -477,6 +497,7 @@ function queueSave(questionNumber, value) {
       throw error;
     })
     .finally(() => {
+      if (state.attempt !== attempt) return;
       if (state.pendingSaves.get(questionNumber) === operation) {
         state.pendingSaves.delete(questionNumber);
       }
@@ -489,6 +510,8 @@ function queueSave(questionNumber, value) {
 }
 
 async function saveCurrentAnswer(required = true) {
+  const attempt = state.attempt;
+  if (!attempt) return false;
   const question = state.definition.questions[state.currentIndex];
   const value = selectedValue();
   if (!value) {
@@ -499,10 +522,11 @@ async function saveCurrentAnswer(required = true) {
   }
   try {
     await queueSave(question.number, value);
-    return state.definition.questions[state.currentIndex] === question
+    return state.attempt === attempt && state.definition.questions[state.currentIndex] === question
       && selectedValue() === value && !state.pendingAnswers.has(question.number);
   } catch (error) {
-    if (!(classroomMode && isConnectionError(error)) && !handleError(error)) {
+    if (state.attempt !== attempt) return false;
+    if (!isConnectionError(error) && !handleError(error)) {
       runnerSaveStatus.textContent = getApiErrorMessage(error);
     }
     return false;
@@ -528,8 +552,8 @@ function showCompletion(data) {
   );
 }
 
-async function sendAttempt() {
-  return runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/submit`, {
+async function sendAttempt(attempt) {
+  return runnerRequest(`/questionnaire-attempts/${encodeURIComponent(attempt.id)}/submit`, {
     method: 'POST',
     body: '{}',
   });
@@ -546,6 +570,7 @@ function showSubmissionError(error, status) {
 
 async function submitCurrentQuestion(event) {
   event.preventDefault();
+  const attempt = state.attempt;
   nextQuestionButton.disabled = true;
   const saved = await saveCurrentAnswer();
   if (!saved) {
@@ -573,21 +598,23 @@ async function submitCurrentQuestion(event) {
 
   try {
     runnerSaveStatus.textContent = 'Enviando…';
-    const response = await sendAttempt();
-    showCompletion(response.data);
+    const response = await sendAttempt(attempt);
+    if (state.attempt === attempt) showCompletion(response.data);
   } catch (error) {
-    showSubmissionError(error, runnerSaveStatus);
+    if (state.attempt === attempt) showSubmissionError(error, runnerSaveStatus);
   } finally {
     nextQuestionButton.disabled = false;
   }
 }
 
 async function openFinishDialog() {
+  const attempt = state.attempt;
   finishQuestionnaireButton.disabled = true;
   finishDialogStatus.textContent = '';
   try {
     if (!await saveCurrentAnswer(false)) return;
     await state.savePromise;
+    if (state.attempt !== attempt || runnerView.hidden) return;
     const answeredCount = state.answers.size;
     const totalQuestions = state.definition.questions.length;
     const missingCount = Math.max(0, totalQuestions - answeredCount);
@@ -607,15 +634,19 @@ async function openFinishDialog() {
 }
 
 async function finishQuestionnaire() {
+  const attempt = state.attempt;
+  if (!attempt) return;
   confirmFinishButton.disabled = true;
   finishDialogStatus.textContent = 'Enviando tus respuestas…';
   try {
     await state.savePromise;
-    const response = await sendAttempt();
+    if (state.attempt !== attempt) return;
+    const response = await sendAttempt(attempt);
+    if (state.attempt !== attempt) return;
     finishDialog.close();
     showCompletion(response.data);
   } catch (error) {
-    showSubmissionError(error, finishDialogStatus);
+    if (state.attempt === attempt) showSubmissionError(error, finishDialogStatus);
   } finally {
     confirmFinishButton.disabled = false;
   }
@@ -648,33 +679,34 @@ function showRegisteredHelp(participantId, received) {
 }
 
 async function requestHelp() {
+  const attempt = state.attempt;
+  if (!attempt) return;
   confirmHelpButton.disabled = true;
   retryHelpButton.disabled = true;
   state.helpParticipantId = state.attempt.participantId;
 
   helpDialogStatus.textContent = 'Guardando tus respuestas y avisando al profesional…';
-  let saveError = null;
-  try {
-    const question = state.definition.questions[state.currentIndex];
-    const value = selectedValue();
-    if (value) {
-      await queueSave(question.number, value);
-    } else {
-      await state.savePromise;
-    }
-  } catch (error) {
-    saveError = error;
-  }
+  // Give an in-flight save a brief chance to finish without blocking the alert.
+  const question = state.definition.questions[state.currentIndex];
+  const save = queueSave(question.number, selectedValue());
+  let timer;
+  const saved = await Promise.race([
+    save.then(() => true, () => false),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1000); }),
+  ]);
+  clearTimeout(timer);
+  if (state.attempt !== attempt) return;
 
   try {
-    await runnerRequest(`/questionnaire-attempts/${encodeURIComponent(state.attempt.id)}/help`, {
+    await runnerRequest(`/questionnaire-attempts/${encodeURIComponent(attempt.id)}/help`, {
       method: 'POST',
       body: '{}',
     });
+    if (state.attempt !== attempt) return;
     helpDialog.close();
     showRegisteredHelp(state.helpParticipantId, false);
-    helpDeliveryWarning.hidden = !saveError;
-    helpDeliveryWarning.textContent = saveError
+    helpDeliveryWarning.hidden = saved;
+    helpDeliveryWarning.textContent = !saved
       ? 'No hemos podido confirmar que se guardara la última respuesta.'
       : '';
     setCompanionSupport(
@@ -683,6 +715,7 @@ async function requestHelp() {
       true,
     );
   } catch (error) {
+    if (state.attempt !== attempt) return;
     if (classroomMode && [401, 403].includes(error.status)) return handleError(error);
     if (state.helpRegistered) { helpDialog.close(); return; }
     helpViewMark.textContent = 'i';
@@ -753,7 +786,14 @@ async function initialize() {
             || assignmentEmpty.hidden !== Boolean(next)) renderAssignments();
       } else if (!runnerView.hidden) {
         const attempt = state.assignments.find((entry) => entry.id === state.attempt?.participantId);
-        if (!attempt || attempt.status === 'CANCELLED' || attempt.campaignStatus !== 'LIVE') renderAssignments();
+        if (attempt?.status === 'HELP_REQUESTED') showRegisteredHelp(attempt.id, attempt.helpReceived);
+        else if (attempt?.status === 'SUBMITTED') {
+          state.attempt = null;
+          showCompletion({message:'Tus respuestas ya están enviadas.'});
+        } else if (!isAvailable(attempt)) renderAssignments();
+        else if (attempt.status === 'IN_PROGRESS' && state.pendingAnswers.size && !state.pendingSaves.size && !helpDialog.open) {
+          await saveCurrentAnswer(false);
+        }
       } else if (waitingForReceipt && !helpView.hidden) {
         const assignment = state.assignments.find((entry) => entry.id === state.helpParticipantId);
         if (assignment?.status === 'HELP_REQUESTED') showRegisteredHelp(assignment.id, assignment.helpReceived);

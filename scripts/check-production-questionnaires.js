@@ -70,6 +70,7 @@ async function main() {
     });
     app.use('/api/users', require('../server/routes/users.routes').usersRouter);
     app.use('/api/auth', require('../server/routes/auth.routes').authRouter);
+    app.use('/api/invitations', require('../server/routes/invitations.routes').invitationsRouter);
     app.use('/api/territory', require('../server/routes/territory.routes').territoryRouter);
     app.use('/api/enrollment', require('../server/routes/enrollment.routes').enrollmentRouter);
     app.use('/api/me/pending-alerts',require('../server/routes/professional-alerts.routes').professionalAlertsRouter);
@@ -79,6 +80,7 @@ async function main() {
     app.use('/api', require('../server/routes/questionnaires.routes').questionnaireCatalogRouter);
     app.use('/api', require('../server/routes/consents.routes').consentsRouter);
     app.use('/api', require('../server/routes/questionnaires.routes').questionnairesRouter);
+    app.use('/api', require('../server/routes/deletion-impact.routes').deletionImpactRouter);
     app.use(require('../server/middlewares/error.middleware').errorMiddleware);
     async function call(actor, method, path, body, status = 200) {
       const response = await request(app)[method](`/api${path}`).set('X-Test-Actor', actor).send(body);
@@ -682,6 +684,158 @@ async function main() {
     assert.deepEqual((await call('1','post','/enrollment/preview',adminBatch)).counts,{});
     assert.ok(!(await call('4', 'get', '/territory/groups/' + group + '/students')).some((s) => s.id === moved.id));
     assert.ok((await call('9', 'get', '/territory/groups/' + targetGroup + '/students')).some((s) => s.id === moved.id));
+    const professional = newUsers.PROFESSIONAL.public_id;
+    const learner = newUsers.STUDENT.public_id;
+    await call(professional, 'put', '/enrollment/permission', {
+      groupId:newGroup.public_id, studentId:learner, status:'ACCEPTED', date:'2025-01-15', evidence:'Prueba de aula', revision:null,
+    });
+    async function startClass(version) {
+      const { campaign } = await call(professional, 'post', '/questionnaire-campaigns', {
+        groupId:newGroup.public_id, questionnaireVersionIds:[version], title:'Prueba de seguimiento',
+      }, 201);
+      const path = '/questionnaire-campaigns/' + campaign.id;
+      await call(professional, 'post', path + '/open', {});
+      const { participants } = await call(professional, 'get', path + '/monitor');
+      const { attempt } = await call(learner, 'post', '/questionnaire-participants/' + participants[0].id + '/attempts', {}, 201);
+      return { path, id:campaign.id, attempt:'/questionnaire-attempts/' + attempt.id };
+    }
+    for (const resolve of [true, false]) {
+      const lesson = await startClass('anger-regulation-13-18-v1');
+      const answer = (questionNumber) => call(learner, 'put', lesson.attempt + '/answers', { questionNumber, value:'OFTEN' });
+      const nextAlert = async () => (await call(professional, 'get', '/me/pending-alerts')).pending;
+      await answer(5);
+      const first = await nextAlert();
+      const previous = '/questionnaire-alerts/' + first.id;
+      await call(professional, 'post', previous + '/acknowledge', {receipt:first.receipt});
+      if (resolve) await call(professional, 'post', previous + '/resolve', {note:'Intervención de prueba'});
+      assert.equal(await nextAlert(), null);
+      await Promise.all([answer(11), answer(11)]);
+      const urgent = await nextAlert();
+      assert.ok(urgent, 'Una señal roja posterior requiere una nueva confirmación');
+      assert.equal(urgent.total, 1);
+      const current = (await call(professional, 'get', lesson.path + '/alerts')).alerts.find((a) => a.id === urgent.id);
+      assert.equal(current.severity, 'RED');
+      await call(professional, 'post', previous + '/acknowledge', {receipt:first.receipt}, 404);
+      await call(professional, 'post', '/questionnaire-alerts/' + urgent.id + '/acknowledge', {receipt:urgent.receipt});
+      await answer(11);
+      assert.equal(await nextAlert(), null);
+      await call(professional, 'post', lesson.path + '/close', {});
+    }
+    const expired = await startClass('anger-regulation-13-18-v1');
+    const response = {questionNumber:1, value:'NEVER'};
+    await call(learner, 'put', expired.attempt + '/answers', response);
+    await setup.query("update unicornio_questionnaire_campaigns set live_expires_at=now()-interval '1 minute' where id=$1", [expired.id]);
+    await call(learner, 'put', expired.attempt + '/answers', response, 409);
+    await call(learner, 'post', expired.attempt + '/help', {}, 409);
+    await call(learner, 'post', expired.attempt + '/submit', {}, 409);
+    await call(professional, 'post', expired.path + '/close', {});
+    const selfConcept = await startClass('self-concept-13-18-v1');
+    for (let questionNumber=1; questionNumber<=20; questionNumber++) {
+      await call(learner, 'put', selfConcept.attempt + '/answers', { questionNumber, value:'NEVER' });
+    }
+    await call(learner, 'post', selfConcept.attempt + '/submit', {});
+    await call(professional, 'post', selfConcept.path + '/close', {});
+    await call(learner, 'post', selfConcept.attempt + '/submit', {});
+    const signal = (await call(professional, 'get', selfConcept.path + '/alerts')).alerts[0];
+    const scoreDetail = (await call(professional, 'get', '/questionnaire-alerts/' + signal.id + '/detail')).result.results[0];
+    assert.equal(scoreDetail.totalScore, 60);
+    assert.equal(scoreDetail.answers.length, 20);
+    assert.ok(scoreDetail.answers.every((a) => a.points === 3 && a.rawPoints === 0 && a.label === 'Nunca'));
+
+    const teacherInput = { role:'TEACHER', name:'Docente de prueba', schoolId:sourceCenter.id,
+      groupId:group, email:'docente.nuevo@example.test', password:'DocenteFicticio2026!' };
+    await call('6','post','/users',teacherInput,403);
+    await call('1','post','/users',{...teacherInput,schoolId:targetCenter.id},404);
+    const teacher = (await call('1','post','/users',teacherInput,201)).user;
+    assert.equal(teacher.schoolId,sourceCenter.id);
+    assert.equal(teacher.groupId,group);
+    assert.equal(teacher.passwordHash,undefined);
+    await call('1','post','/users',teacherInput,409);
+    await refreshIdentities();
+    await call(teacher.id,'get','/auth/me');
+    const editTeacher = '/users/'+teacher.id;
+    await call('1','patch',editTeacher,{schoolId:targetCenter.id, groupId:group, name:'Cambio inválido'},404);
+    assert.equal((await call('1','get',editTeacher)).user.name,teacherInput.name);
+    await call('1','patch',editTeacher,{schoolId:targetCenter.id, name:'Docente actualizado',password:'OtroDocenteFicticio2026!'});
+    await call(teacher.id,'get','/auth/me',undefined,401);
+    const updatedTeacher = (await call('1','get','/users')).users.find((u) => u.id===teacher.id);
+    assert.equal(updatedTeacher.name,'Docente actualizado');
+    assert.equal(updatedTeacher.schoolId,targetCenter.id);
+    assert.equal(updatedTeacher.groupId,null);
+    await call('1','patch','/users/'+imported.student_id,{schoolId:targetCenter.id},409);
+    await call('1','patch','/users/'+imported.student_id,{role:'TEACHER'},409);
+    await call('1','delete','/users/'+identities.get('1').public_id,{},409);
+    await refreshIdentities();
+    assert.equal((await call('1','get','/deletion-impact'+editTeacher)).impact.action,'desactivar');
+    await call('1','delete',editTeacher,{});
+    await call(teacher.id,'get','/auth/me',undefined,401);
+    assert.equal((await call('1','get',editTeacher)).user.isActive,false);
+
+    const activateStudent = {role:'STUDENT', studentUserId:imported.student_id, groupId:group,
+      centerId:sourceCenter.id, email:'alumno.activado@example.test'};
+    const accept = {name:'Nombre en enlace', password:'ClaveDePrueba-2026'};
+    await call('1','post','/invitations',{...activateStudent,groupId:newGroup.public_id},404);
+    await call('1','post','/invitations',{...activateStudent,studentUserId:randomUUID()},404);
+    const issue = async (input) => (await call('1','post','/invitations',input,201)).token;
+    const redeem = async (token, status=201) => call('','post','/invitations/'+token+'/accept',accept,status);
+    assert.equal((await call('1','get','/users')).users.find((u) => u.id===imported.student_id).canActivate,true);
+    const first = await issue(activateStudent);
+    const second = await issue({...activateStudent,email:'cambio@example.test'});
+    const activated = (await call('','post','/invitations/activate',{token:first,password:accept.password},201)).user;
+    assert.equal(activated.id, imported.student_id);
+    assert.equal(activated.name, baseRow[1]);
+    assert.equal(activated.internalId,undefined);
+    assert.equal((await call('1','get','/users')).users.find((u) => u.id===activated.id).canActivate,false);
+    await redeem(first,410);
+    await redeem(second,410);
+    const signedIn = await call('','post','/auth/login',{email:activated.email,password:accept.password});
+    assert.equal(signedIn.user.id,imported.student_id);
+    const activatedPupil = (await call('1','get','/users/'+imported.student_id)).user;
+    assert.equal(activatedPupil.birthDate,baseRow[2]);
+    assert.equal(activatedPupil.groupId,group);
+    assert.equal((await call('6','get','/enrollment/groups/'+group)).find((p) => p.id===activated.id).status,'REVOKED');
+    const parent = (await call('1','get','/users')).users.find((u) => u.email===baseRow[3]);
+    const familyActivation = {role:'FAMILY',studentUserId:imported.student_id,email:parent.email};
+    await call('1','post','/invitations',{...familyActivation,studentUserId:learner},404);
+    const familyActivationId = await issue(familyActivation);
+    assert.equal((await redeem(familyActivationId)).user.id,parent.id);
+    assert.deepEqual((await call('1','get','/users/'+parent.id)).user.linkedStudentIds,parent.linkedStudentIds);
+    assert.equal((await call('','post','/auth/login',{email:parent.email,password:accept.password})).user.id,parent.id);
+    await call('1','post','/invitations',familyActivation,404);
+    const newFamilyLink = await issue({...familyActivation,email:'familiar-nuevo@example.test'});
+    await call('','post','/invitations/activate',{token:newFamilyLink,password:accept.password},410);
+    assert.equal((await redeem(newFamilyLink)).user.name,accept.name);
+
+    const onCall = (await call('1','post','/users',{...teacherInput, role:'PROFESSIONAL',
+      email:'guardia@example.test',groupId:newGroup.public_id},201)).user;
+    await refreshIdentities();
+    const handoff = await startClass('anger-regulation-13-18-v1');
+    const handoffAnswer = (questionNumber) => call(learner,'put',handoff.attempt+'/answers',{questionNumber,value:'OFTEN'});
+    await handoffAnswer(5);
+    const orange = (await call(professional,'get',handoff.path+'/alerts')).alerts[0];
+    await call(professional,'post','/questionnaire-alerts/'+orange.id+'/transfer',{
+      targetProfessionalId:onCall.id,note:'Relevo de prueba',
+    });
+    await handoffAnswer(11);
+    const red = (await call(onCall.id,'get','/me/pending-alerts')).pending;
+    assert.equal(red.total,1);
+    assert.notEqual(red.id,orange.id);
+    await call('1','delete','/users/'+onCall.id,{},409);
+    await call(onCall.id,'post','/questionnaire-alerts/'+red.id+'/resolve',{note:'Revisión de la señal roja'});
+    await call(professional,'post',handoff.path+'/close',{});
+
+    const adminId = identities.get('1').public_id;
+    const adminLogin = {email:'administracion@example.test',password:'EjemploEmergencia2026!'};
+    await call('1','patch','/users/'+adminId,adminLogin);
+    Object.assign(config.env,{ realDataPilotEnabled:true,localAdultAuthEnabled:false,
+      emergencyAdminTotpSecret:'JBSWY3DPEHPK3PXP',
+      oidc:{enabled:true,issuer:'https://example.test',clientId:'example',audience:'example',redirectUri:'https://example.test/callback'} });
+    assert.deepEqual(await call('','get','/auth/login-methods'),{oidcEnabled:true,adminTotpRequired:true});
+    await call('','post','/auth/login',adminLogin,401);
+    const {generateTotp} = require('../server/services/totp.service');
+    const access = await call('','post','/auth/login',{...adminLogin,mfaCode:generateTotp(config.env.emergencyAdminTotpSecret)});
+    assert.equal(access.user.id,adminId);
+    await call('','post','/auth/login',{email:onCall.email,password:teacherInput.password},401);
     assert.deepEqual((await setup.query('select name,data from unicornio_collections order by name')).rows, initialCollections);
     assert.deepEqual(database.state.users, []);
     console.log('Production questionnaire flow passed with public UUIDs, legacy data, encryption and a non-owner RLS role.');

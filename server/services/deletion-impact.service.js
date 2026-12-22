@@ -1,4 +1,5 @@
 const { database } = require('../config/database');
+const { env } = require('../config/env');
 const { familyStudentIds } = require('../models/user.model');
 const { AppError } = require('../utils/errors');
 const {
@@ -35,6 +36,14 @@ function assertUserCanDelete(actor, user) {
 function getUserImpact(userId, actor) {
   const user = findUserById(userId);
   assertUserCanDelete(actor, user);
+  if (env.appProfile === 'production') {
+    if (user.role === 'ADMIN') throw new AppError('No se puede desactivar la cuenta de administración.', 409);
+    if (!user.isActive) throw new AppError('La cuenta ya está inactiva.', 409);
+    return {
+      resourceType: 'users', resourceName: user.name, action: 'desactivar',
+      effects: [effect('Cuenta', 1, 'Se revocarán sus sesiones. El historial y los vínculos se conservarán.')],
+    };
+  }
 
   const centerAssignments = active(database.getCollection('userCenterAssignments') || [])
     .filter((assignment) => assignment.userId === user.id);

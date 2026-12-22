@@ -31,6 +31,7 @@ const {
 } = require('./questionnaire-crypto.service');
 const {
   evaluateQuestionnaireSubmission,
+  scoredPoints,
   matchesSentinelRule,
 } = require('./questionnaire-scoring.service');
 
@@ -424,7 +425,7 @@ async function assertScopedCampaignAccess(campaign, currentUser) {
      from unicornio_questionnaire_alerts a
      where a.campaign_id = $1
        and a.owner_professional_legacy_id = $2
-       and a.status <> 'RESOLVED'
+       and a.status in ('OPEN','TRANSFERRED','ACKNOWLEDGED')
      limit 1`,
     [campaign.id, currentUser.id],
   );
@@ -545,7 +546,7 @@ async function listCampaigns(currentUser) {
             from unicornio_questionnaire_alerts a
             where a.campaign_id = c.id
               and a.owner_professional_legacy_id = $1
-              and a.status <> 'RESOLVED'
+              and a.status in ('OPEN','TRANSFERRED','ACKNOWLEDGED')
           ))
        order by c.created_at desc`,
       [currentUser.id,professionalGroupIds(currentUser.id)],
@@ -960,7 +961,7 @@ async function getCampaignMonitor(campaignId, currentUser) {
      left join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
      where p.campaign_id = $1
        and ($4 or exists (select 1 from unicornio_questionnaire_alerts a where a.participant_id=p.id
-         and a.owner_professional_legacy_id=$5 and a.status<>'RESOLVED'))
+         and a.owner_professional_legacy_id=$5 and a.status in ('OPEN','TRANSFERRED','ACKNOWLEDGED')))
      order by p.created_at`,
     [campaign.id,campaign.centerId,campaign.externalPermissions,campaign.createdByUserId===currentUser.id,currentUser.id],
   );
@@ -1049,27 +1050,40 @@ async function getAttemptForStudent(attemptId, currentUser, executor = database)
 }
 
 async function checkParticipation(client, participantId) {
-  const { rows: [participant] } = await client.query(`select p.student_id,c.center_id,c.external_permissions
+  const { rows: [participant] } = await client.query(`select p.student_id,p.status,c.center_id,c.external_permissions
     from unicornio_questionnaire_participants p join unicornio_questionnaire_campaigns c on c.id=p.campaign_id
     where p.id=$1 for update of p`, [participantId]);
+  if (!participant) throw new AppError('Participación no disponible.', 409, null, 'PARTICIPANT_BLOCKED');
   const {rows:[permission]} = await client.query('select status from unicornio_evaluation_permissions where student_id=$1 and center_id=$2',
     [participant.student_id, participant.center_id]);
   if ((participant.external_permissions || permission) && permission?.status !== 'ACCEPTED') {
     throw new AppError('El alumno no tiene autorización vigente para esta evaluación.',403);
   }
+  return participant.status;
 }
 
 async function lockAttempt(client, attempt) {
-  await checkParticipation(client, attempt.participant_id);
+  // The participant lock serializes changes with revocations and campaign closure.
+  const participantStatus = await checkParticipation(client, attempt.participant_id);
   const {rows: [locked]} = await client.query(
-    'select status, completion_message_key from unicornio_questionnaire_attempts where id=$1 for update', [attempt.id],
+    `select a.status,a.completion_message_key,
+       (c.status='LIVE' and (c.live_expires_at is null or c.live_expires_at>clock_timestamp())) as live
+     from unicornio_questionnaire_attempts a
+     join unicornio_questionnaire_campaigns c on c.id=$2
+     where a.id=$1 for update of a`, [attempt.id, attempt.campaign_id],
   );
-  return locked;
+  return { ...locked, participantStatus };
 }
 
 function requireOpenAttempt(locked) {
   if (locked?.status !== 'IN_PROGRESS') {
     throw new AppError('El intento ya fue enviado o está bloqueado.', 409, null, 'ATTEMPT_LOCKED');
+  }
+  if (locked.participantStatus !== 'IN_PROGRESS') {
+    throw new AppError('La participación ya no está habilitada.', 409, null, 'PARTICIPANT_BLOCKED');
+  }
+  if (!locked.live) {
+    throw new AppError('La sesión ya no está disponible.', 409, null, 'CAMPAIGN_NOT_LIVE');
   }
 }
 
@@ -1167,6 +1181,28 @@ async function upsertAlert({
 }) {
   const now = nowIso();
   const execute = async (client) => {
+    // The attempt lock serializes signals. A higher severity needs its own
+    // receipt and history, even if the earlier signal was already resolved.
+    let predecessor = null;
+    if (type === 'AUTOMATED_SENTINEL') {
+      const { rows } = await client.query(`select id,type,severity,status,owner_professional_legacy_id
+        from unicornio_questionnaire_alerts where attempt_id=$1
+        and type in ('AUTOMATED_SENTINEL','AUTOMATED_ESCALATION')
+        order by severity='RED' desc for update`, [attemptId]);
+      const previous = rows[0];
+      if (previous) {
+        if (previous.severity === 'RED' || severity !== 'RED') return previous;
+        predecessor = previous.id;
+        type = 'AUTOMATED_ESCALATION';
+        professionalUserId = previous.owner_professional_legacy_id || professionalUserId;
+        if (previous.status !== 'RESOLVED') {
+          await client.query(`update unicornio_questionnaire_alerts set status='SUPERSEDED', updated_at=now()
+            where id=$1`, [predecessor]);
+        }
+        await client.query(`update unicornio_notifications set is_read=true, read_at=now()
+          where alert_id=$1 and not is_read`, [predecessor]);
+      }
+    }
     const alertId = newId('alert');
     const encryptedContext = encryptQuestionnairePayload(
       context,
@@ -1178,16 +1214,7 @@ async function upsertAlert({
         encrypted_context, encryption_key_version, owner_professional_legacy_id,
         created_at, updated_at
       ) values ($1, $2, $3, $4, $5, $6, 'OPEN', $7, $8, $9, $10, $10)
-      on conflict (attempt_id, type) do update set
-        severity = case
-          when excluded.severity = 'RED' then 'RED'
-          when unicornio_questionnaire_alerts.severity = 'RED' then 'RED'
-          when excluded.severity = 'ORANGE' then 'ORANGE'
-          else unicornio_questionnaire_alerts.severity
-        end,
-        encrypted_context = excluded.encrypted_context,
-        encryption_key_version = excluded.encryption_key_version,
-        updated_at = excluded.updated_at
+      on conflict (attempt_id, type) do nothing
       returning *`,
       [
         alertId,
@@ -1203,7 +1230,13 @@ async function upsertAlert({
       ],
     );
     const alert = alertResult.rows[0];
-    if (alert.id !== alertId) return alert;
+    if (!alert) return;
+    if (predecessor) {
+      await client.query(`insert into unicornio_questionnaire_audit_logs
+        (id,actor_user_id,action,entity_type,entity_id,metadata,created_at)
+        values ($1,$2,'ALERT_ESCALATED','ALERT',$3,$4,now())`,
+      [newId('qaudit'),studentId,alert.id,{previousAlertId:predecessor}]);
+    }
 
     await client.query(
       `insert into unicornio_notifications (
@@ -1356,9 +1389,6 @@ async function submitAttempt(attemptId, currentUser) {
         message: COMPLETION_MESSAGES[key] || COMPLETION_MESSAGES.SUPPORT_1, isComplete: key !== 'PARTIAL' };
     }
     requireOpenAttempt(locked);
-    if (attempt.participant_status !== 'IN_PROGRESS') {
-      throw new AppError('La participación ya no está habilitada.', 409, null, 'PARTICIPANT_BLOCKED');
-    }
     const answersResult = await client.query(
       `select question_number, encrypted_payload
        from unicornio_questionnaire_answers where attempt_id = $1 order by question_number`,
@@ -1466,10 +1496,7 @@ async function requestHelp(attemptId, currentUser) {
   await database.questionnaireTransaction(async (client) => {
     const locked = await lockAttempt(client, attempt);
     if (locked?.status === 'HELP_REQUESTED') return;
-    if (locked?.status !== 'IN_PROGRESS' || attempt.participant_status !== 'IN_PROGRESS'
-        || attempt.campaign_status !== 'LIVE' || (attempt.live_expires_at && new Date(attempt.live_expires_at)<=new Date())) {
-      throw new AppError('Este intento ya no admite una solicitud desde el proceso de evaluación.',409,null,'ATTEMPT_LOCKED');
-    }
+    requireOpenAttempt(locked);
     await client.query(
       `update unicornio_questionnaire_attempts
        set status = 'HELP_REQUESTED', help_requested_at = $2, updated_at = $2 where id = $1`,
@@ -1524,7 +1551,8 @@ async function listCampaignAlerts(campaignId, currentUser) {
       student: { id:row.student_id },
       acknowledgedAt: row.acknowledged_at,
       receipt:row.receipt,
-      canViewQuarterly: row.status !== 'RESOLVED' && (row.owner_professional_legacy_id || campaign.createdByUserId) === currentUser.id,
+      canViewQuarterly: ['OPEN','TRANSFERRED','ACKNOWLEDGED'].includes(row.status)
+        && (row.owner_professional_legacy_id || campaign.createdByUserId) === currentUser.id,
       resolvedAt: row.resolved_at,
       createdAt: row.created_at,
     };
@@ -1742,7 +1770,7 @@ async function readAlertResult(client,alert,currentUser) {
             a.id as attempt_id, a.status as attempt_status, a.help_requested_at,
             p.student_id, p.family_key,
             p.questionnaire_version_id, v.short_title, v.age_min, v.age_max,
-            v.questions, v.response_scale
+            v.questions, v.response_scale, v.scoring_rules->'reverseQuestionNumbers' as reversed
      from unicornio_questionnaire_participants p
      join unicornio_questionnaire_attempts a on a.participant_id = p.id
      join unicornio_questionnaire_versions v on v.id = p.questionnaire_version_id
@@ -1802,12 +1830,14 @@ async function readAlertResult(client,alert,currentUser) {
         );
         const question = row.questions.find((item) => item.number === answerRow.question_number);
         const option = (question?.options || row.response_scale).find((item) => item.value === value.value);
+        const rawPoints = option ? option.points : value.points;
         return {
           questionNumber: answerRow.question_number,
           question: question?.text || '',
           value: value.value,
           label: option?.label || value.value,
-          points: option?.points ?? value.points,
+          rawPoints,
+          points: scoredPoints(rawPoints, row.reversed?.includes(answerRow.question_number)),
         };
       });
       return {
@@ -1840,7 +1870,7 @@ async function listNotifications(currentUser) {
   ensureQuestionnairePilotAvailable();
   const result = currentUser.role === 'PROFESSIONAL' ? await database.query(
     `select * from (select distinct on (n.alert_id) n.id,n.kind,n.title,n.body,
-        case when a.status <> 'RESOLVED' then n.href end as href,n.is_read,n.read_at,n.created_at
+        case when a.status in ('OPEN','TRANSFERRED','ACKNOWLEDGED') then n.href end as href,n.is_read,n.read_at,n.created_at
       from unicornio_notifications n join unicornio_questionnaire_alerts a on a.id=n.alert_id
       join unicornio_questionnaire_campaigns c on c.id=a.campaign_id
       where n.recipient_user_id=$1 and coalesce(a.owner_professional_legacy_id,c.created_by_user_id)=$1

@@ -39,6 +39,7 @@ const migrations = [
   require('./021-external-permission-source'),
   require('./022-professional-alert-reviews'),
   require('./023-family-access'),
+  require('./024-invitation-activation'),
 ];
 
 const expectedMigrationIds = Object.freeze(migrations.map((migration) => migration.id));

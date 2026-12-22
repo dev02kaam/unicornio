@@ -29,7 +29,8 @@ with expected(id) as (
     ('020-enrollment'),
     ('021-external-permission-source'),
     ('022-professional-alert-reviews'),
-    ('023-family-access')
+    ('023-family-access'),
+    ('024-invitation-activation')
 )
 select expected.id as missing_migration, applied.id as unknown_migration
 from expected
@@ -66,7 +67,8 @@ from (values
   ('unicornio_external_permission_history', 'source'),
   ('unicornio_questionnaire_campaigns', 'external_permissions'),
   ('unicornio_questionnaire_participants', 'help_received_at'),
-  ('unicornio_notifications', 'family_student_id')
+  ('unicornio_notifications', 'family_student_id'),
+  ('unicornio_invitations', 'activation_user_id')
 ) as required_columns(t, col)
 where not exists (
   select 1 from information_schema.columns

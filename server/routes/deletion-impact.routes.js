@@ -12,7 +12,7 @@ deletionImpactRouter.get(
   '/deletion-impact/:resourceType/:resourceId',
   validateRequest({
     params: z.object({
-      resourceType: z.enum(['user', 'center', 'group']),
+      resourceType: z.enum(['users', 'centers', 'groups', 'group-users']),
       resourceId: opaqueIdSchema,
     }).strict(),
   }),

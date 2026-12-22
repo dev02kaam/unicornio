@@ -10,7 +10,7 @@ const { database } = require('../config/database');
 const { generateCsrfToken, revokeCsrfToken } = require('../security/csrf');
 const { env } = require('../config/env');
 const { getSessionCookieName } = require('../config/session');
-const { beginOidcLogin, completeOidcLogin } = require('../services/oidc.service');
+const { beginOidcLogin, completeOidcLogin, isOidcConfigured, assertOidcConfigured } = require('../services/oidc.service');
 
 function regenerateSession(req) {
   return new Promise((resolve, reject) => req.session.regenerate((error) => (error ? reject(error) : resolve())));
@@ -71,6 +71,14 @@ function logoutController(req, res, next) {
   });
 }
 
+function loginMethodsController(_req, res) {
+  res.set('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    oidcEnabled: isOidcConfigured(env.oidc),
+    adminTotpRequired: env.appProfile === 'production' && env.realDataPilotEnabled === true,
+  }, 'Métodos de acceso disponibles.');
+}
+
 function csrfController(req, res) {
   return sendSuccess(res, { csrfToken: generateCsrfToken(req) }, 'Token CSRF generado.');
 }
@@ -92,6 +100,7 @@ async function oidcStartController(req, res, next) {
 
 async function oidcCallbackController(req, res, next) {
   try {
+    assertOidcConfigured(env.oidc);
     const callbackUrl = new URL(env.oidc.redirectUri);
     const parameters = req.method === 'POST' ? req.body : req.query;
     Object.entries(parameters || {}).forEach(([key, value]) => {
@@ -134,6 +143,7 @@ module.exports = {
   logoutController,
   changePasswordController,
   csrfController,
+  loginMethodsController,
   sessionController,
   oidcStartController,
   oidcCallbackController,

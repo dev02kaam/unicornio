@@ -4,7 +4,7 @@ const { hashPassword } = require('../services/password.service');
 const { editedFamilyStudentIds, familyLinksMatch } = require('../models/user.model');
 const { editRelationships, storedRelationship } = require('../utils/family-relationships');
 
-async function saveFamilyUser(publicId, input) {
+async function saveFamilyUser(publicId, input, actor) {
   if (input.schoolId || input.groupId || input.birthDate || (input.role && input.role !== 'FAMILY')) {
     throw new AppError('La cuenta familiar se vincula mediante sus hijos.', 400);
   }
@@ -14,7 +14,7 @@ async function saveFamilyUser(publicId, input) {
       // CSV enrollment and the family editor must see one another's committed links.
       await client.query("select pg_advisory_xact_lock(hashtext('enrollment'))");
       const family = publicId
-        ? (await client.query("select id,public_id from unicornio_users where public_id::text=$1 and role='FAMILY' for update", [publicId])).rows[0]
+        ? (await client.query("select id,public_id,email from unicornio_users where public_id::text=$1 and role='FAMILY' and status='ACTIVE' for update", [publicId])).rows[0]
         : (await client.query(`insert into unicornio_users (email,name,password_hash,role)
             values ($1,$2,$3,'FAMILY') returning id,public_id`, [input.email,input.name,passwordHash])).rows[0];
       if (!family) throw new AppError('Cuenta familiar no encontrada.', 404);
@@ -49,7 +49,9 @@ async function saveFamilyUser(publicId, input) {
         email=coalesce($3,email),password_hash=coalesce($4,password_hash),
         session_version=session_version+case when $5 then 1 else 0 end,updated_at=now() where id=$1
         returning public_id as id,name,email,role,status='ACTIVE' as "isActive"`,
-      [family.id,input.name,input.email,passwordHash,Boolean(publicId && passwordHash)]);
+      [family.id,input.name,input.email,passwordHash,Boolean(publicId && (passwordHash || (input.email && input.email !== family.email)))]);
+      if (actor) await client.query(`insert into unicornio_audit_events(actor_user_id,action,entity_type,entity_public_id,outcome)
+        values ($1,$2,'USER',$3,'SUCCESS')`,[actor,publicId ? 'USER_UPDATED' : 'USER_CREATED',user.id]);
       return { ...user, linkedStudentId:selected[0] || null, linkedStudentIds:selected, familyRelationships };
     });
   } catch (error) {

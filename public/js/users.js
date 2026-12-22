@@ -35,6 +35,9 @@ let users = [];
 let visibleUsers = [];
 let centers = [];
 let groups = [];
+let allowRoleChanges = true;
+let allowGroupAssignment = false;
+const userGroup = document.getElementById('user-group');
 let userFilters = [];
 let filterSeed = 0;
 
@@ -394,9 +397,25 @@ function fieldModeForRole(role) {
   return 'none';
 }
 
+function updateGroupOptions() {
+  const field = document.getElementById('user-group-field');
+  field.hidden = !allowGroupAssignment || fieldModeForRole(userRole.value) !== 'center';
+  if (field.hidden) return;
+  const current = users.find((item) => item.id === userForm.elements.id.value);
+  const selected = current?.schoolId === userCenter.value ? current.groupId : null;
+  userGroup.replaceChildren(new Option('Sin grupo', ''));
+  for (const group of groups) {
+    if (group.centerId !== userCenter.value || group.isActive === false) continue;
+    userGroup.add(new Option(group.name, group.id));
+  }
+  if (selected) userGroup.value = selected;
+  userGroup.disabled = !userCenter.value || Boolean(selected && (current.role === 'STUDENT' || !userGroup.value));
+}
+
 function updateFieldVisibility() {
   const mode = fieldModeForRole(userRole?.value);
   const needsBirthDate = isStudentRole(userRole?.value);
+  updateGroupOptions();
   if (userCenter) userCenter.disabled = Boolean(needsBirthDate && users.find((u) => u.id === userForm.elements.id.value && u.role === 'STUDENT' && u.schoolId));
   if (userCenterField) {
     userCenterField.hidden = mode !== 'center';
@@ -480,10 +499,11 @@ function renderUsers() {
       if (column.id === 'actions') {
         return `
           <td class="table-cell-actions">
-            <button class="button ghost table-row-action" type="button" data-edit-user="${escapeUserMarkup(user.id)}">Editar</button>
+            ${user.isActive ? `<button class="button ghost table-row-action" type="button" data-edit-user="${escapeUserMarkup(user.id)}">Editar</button>` : ''}
+            ${user.canActivate ? `<button class="button ghost table-row-action" type="button" data-invite-user="${escapeUserMarkup(user.id)}">Invitar</button>` : ''}
             ${user.role === 'STUDENT' && user.isActive ? `<button class="button ghost table-row-action" type="button" data-student-family="${escapeUserMarkup(user.id)}">Familia</button>
             <a class="button ghost table-row-action" href="/territorio.html?alumno=${encodeURIComponent(user.id)}">Traslados</a>` : ''}
-            <button class="button ghost table-row-action" type="button" data-delete-user="${escapeUserMarkup(user.id)}">Eliminar</button>
+            ${user.isActive && user.role !== 'ADMIN' ? `<button class="button ghost table-row-action" type="button" data-delete-user="${escapeUserMarkup(user.id)}">Dar de baja</button>` : ''}
           </td>
         `;
       }
@@ -515,6 +535,8 @@ function applyUserFilters() {
 function resetForm() {
   if (!userForm) return;
   userForm.reset();
+  userRole.disabled = false;
+  userRole.querySelector('option[value="SCHOOL"]')?.remove();
   userForm.elements.id.value = '';
   if (userFormTitle) userFormTitle.textContent = 'Crear usuario';
   if (userFormSubmit) userFormSubmit.textContent = 'Crear usuario';
@@ -544,9 +566,11 @@ function openEditForm(userId) {
   userForm.elements.name.value = user.name || '';
   userForm.elements.email.value = user.email || '';
   userForm.elements.password.value = '';
+  if (user.role === 'SCHOOL') userRole.add(new Option('Centro','SCHOOL'));
+  userRole.disabled = !allowRoleChanges || user.role === 'SCHOOL';
   userRole.value = user.role || 'STUDENT';
-  updateFieldVisibility();
   if (userCenter) userCenter.value = user.schoolId || '';
+  updateFieldVisibility();
   renderFamilyCheckboxes(userStudent, users, userFamilyLinks(user),user.familyRelationships);
   if (userBirthDate) userBirthDate.value = user.birthDate || '';
   if (userFormTitle) userFormTitle.textContent = `Editar ${user.name}`;
@@ -561,6 +585,8 @@ async function loadData() {
     apiRequest('/groups'),
   ]);
   users = usersResponse.data.users || [];
+  allowRoleChanges = usersResponse.data.allowRoleChanges !== false;
+  allowGroupAssignment = usersResponse.data.allowGroupAssignment === true;
   centers = centersResponse.data.centers || [];
   groups = groupsResponse.data.groups || [];
   renderSelects();
@@ -660,18 +686,19 @@ async function submitUserForm(event) {
 
   const formData = new FormData(userForm);
   const userId = formData.get('id');
-  const role = formData.get('role');
+  const role = userRole.value;
   const mode = fieldModeForRole(role);
   const isStudent = isStudentRole(role);
   const payload = {
     name: formData.get('name'),
     email: formData.get('email'),
-    role,
+    ...(role === 'SCHOOL' ? {} : {role}),
   };
 
   if (mode === 'center') {
     payload.schoolId = userCenter.value || null;
-  } else if (mode === 'none') {
+    if (allowGroupAssignment && !userGroup.disabled) payload.groupId = userGroup.value || null;
+  } else if (mode === 'none' && role !== 'SCHOOL') {
     payload.schoolId = null;
   }
 
@@ -726,23 +753,80 @@ async function submitUserForm(event) {
   }
 }
 
+const inviteForm = document.getElementById('invite-form');
+const inviteResult = document.getElementById('invite-result');
+const inviteNote = document.getElementById('invite-note');
+const inviteError = document.getElementById('invite-error');
+const issueButton = inviteForm.querySelector('button[type="submit"]');
+
+function openInvitation(id) {
+  const user = users.find((item) => item.id === id && item.canActivate);
+  if (!user) return;
+  document.getElementById('invite-title').textContent = `Invitar a ${user.name}`;
+  inviteForm.dataset.userId = id;
+  const placeholder = user.role === 'STUDENT' && user.email.endsWith('@alumnado.invalid');
+  inviteForm.elements.email.value = placeholder ? '' : user.email;
+  inviteForm.elements.email.readOnly = !placeholder;
+  inviteResult.hidden = inviteNote.hidden = inviteError.hidden = true;
+  issueButton.hidden = false;
+  openModalById('invite-modal');
+}
+
+document.getElementById('invite-modal').addEventListener('unicornio:modal-closed', () => {
+  inviteForm.reset();
+  delete inviteForm.dataset.userId;
+});
+
+inviteForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const user = users.find((item) => item.id === inviteForm.dataset.userId);
+  if (!user || issueButton.disabled || issueButton.hidden) return;
+  const placement = user.role === 'STUDENT'
+    ? { centerId:user.schoolId, groupId:user.groupId, studentUserId:user.id }
+    : { studentUserId:userFamilyLinks(user).find((id) => users.some((u) => u.id === id && u.isActive)) };
+  const email = inviteForm.elements.email.value.trim();
+  issueButton.disabled = true;
+  inviteForm.setAttribute('aria-busy','true');
+  inviteError.hidden = true;
+  try {
+    const { data } = await apiRequest('/invitations', {
+      method:'POST', body:JSON.stringify({role:user.role,email,...placement}),
+    });
+    if (inviteForm.dataset.userId !== user.id) return;
+    inviteForm.elements.email.value = email;
+    inviteForm.elements.email.readOnly = true;
+    inviteForm.elements.link.value = `${location.origin}/login.html#activar=${data.token}`;
+    issueButton.hidden = true;
+    inviteResult.hidden = inviteNote.hidden = false;
+    inviteForm.elements.link.focus();
+    inviteForm.elements.link.select();
+  } catch (error) {
+    setMessage(inviteError,error.status === 404 ? 'Revisa el correo, el grupo y los vínculos de la ficha.' : getApiErrorMessage(error),true);
+  } finally {
+    inviteForm.removeAttribute('aria-busy');
+    issueButton.disabled = false;
+  }
+});
+
 async function deleteUser(userId) {
   const user = users.find((item) => item.id === userId);
   if (!user) return;
 
   try {
     const response = await apiRequest(`/deletion-impact/users/${encodeURIComponent(userId)}`);
+    const disable = response.data.impact.action === 'desactivar';
     const confirmed = await showDestructiveActionConfirm({
-      title: `Eliminar a ${user.name}`,
-      description: 'Esta cuenta se eliminará definitivamente. Los registros vinculados que permanezcan mostrarán un aviso de referencia eliminada.',
+      title: `${disable ? 'Desactivar' : 'Eliminar'} a ${user.name}`,
+      description: disable ? 'La cuenta dejará de tener acceso. Se conservarán su historial y sus vínculos.'
+        : 'Esta cuenta se eliminará definitivamente. Los registros vinculados que permanezcan mostrarán un aviso de referencia eliminada.',
       effects: response.data.impact.effects || [],
-      confirmLabel: 'Sí, eliminar usuario',
+      confirmLabel: disable ? 'Sí, desactivar cuenta' : 'Sí, eliminar usuario',
     });
     if (!confirmed) return;
 
     await apiRequest(`/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
     await loadData();
-    showFeedback(`${user.name} se ha eliminado correctamente.`);
+    showFeedback(disable ? `Cuenta de ${user.name} desactivada.` : `${user.name} se ha eliminado correctamente.`);
   } catch (error) {
     showFeedback(error.message || 'No se pudo eliminar el usuario.', true);
   }
@@ -782,8 +866,11 @@ addUserFilterButton?.addEventListener('click', () => createFilter());
 clearUserFiltersButton?.addEventListener('click', clearFilters);
 userGlobalSearch?.addEventListener('input', applyUserFilters);
 userRole?.addEventListener('change', updateFieldVisibility);
+userCenter?.addEventListener('change', updateGroupOptions);
 userForm?.addEventListener('submit', submitUserForm);
 usersBody?.addEventListener('click', (event) => {
+  const inviteButton = event.target.closest('[data-invite-user]');
+  if (inviteButton) return openInvitation(inviteButton.dataset.inviteUser);
   const familyButton = event.target.closest('[data-student-family]');
   if (familyButton) {
     renderStudentFamily(familyButton.dataset.studentFamily);

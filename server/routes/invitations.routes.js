@@ -6,10 +6,12 @@ const {
   invitationCreateBodySchema,
   invitationTokenParamsSchema,
   invitationAcceptBodySchema,
+  activationBodySchema,
 } = require('../schemas/invitations.schemas');
 const {
   createInvitationController,
   acceptInvitationController,
+  activateAccountController,
 } = require('../controllers/invitations.controller');
 const {
   invitationAcceptLimiter,
@@ -31,6 +33,13 @@ invitationsRouter.post(
   invitationAcceptLimiter,
   validateRequest({ params: invitationTokenParamsSchema, body: invitationAcceptBodySchema }),
   acceptInvitationController,
+);
+
+invitationsRouter.post(
+  '/activate',
+  invitationAcceptLimiter,
+  validateRequest({ body: activationBodySchema }),
+  activateAccountController,
 );
 
 module.exports = { invitationsRouter };

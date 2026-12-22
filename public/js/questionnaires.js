@@ -307,6 +307,7 @@ function alertTypeLabel(type) {
   return {
     MANUAL_HELP: 'Solicitud manual de ayuda',
     AUTOMATED_SENTINEL: 'Ítem centinela',
+    AUTOMATED_ESCALATION: 'Aumento de prioridad',
     AUTOMATED_RESULT: 'Resultado para revisión',
   }[type] || 'Alerta';
 }
@@ -324,12 +325,17 @@ function alertStatusLabel(status) {
     OPEN: 'Abierta',
     ACKNOWLEDGED: 'Recepción confirmada',
     RESOLVED: 'Resuelta',
+    SUPERSEDED: 'Sustituida por una alerta de mayor prioridad',
     TRANSFERRED: 'Transferida',
   }[status] || status;
 }
 
+function activeAlert(alert) {
+  return ['OPEN', 'TRANSFERRED', 'ACKNOWLEDGED'].includes(alert.status);
+}
+
 function renderAlerts() {
-  alertCount.textContent = String(state.alerts.filter((alert) => alert.status !== 'RESOLVED').length);
+  alertCount.textContent = String(state.alerts.filter(activeAlert).length);
   alertListEmpty.hidden = state.alerts.length > 0;
   const nextSnapshot = new Map(
     state.alerts.map((alert) => [alert.id, `${alert.status}:${alert.severity}`]),
@@ -352,7 +358,7 @@ function renderAlerts() {
   }
   state.alertSnapshot = nextSnapshot;
   alertList.innerHTML = state.alerts.map((alert) => {
-    const canAct = alert.status !== 'RESOLVED';
+    const canAct = activeAlert(alert);
     const severityLabel = alertSeverityLabel(alert.severity);
     const statusLabel = alertStatusLabel(alert.status);
     return `
@@ -413,7 +419,7 @@ async function loadMonitor({ silent = false } = {}) {
     if (campaignId !== state.selectedCampaignId) return;
     state.monitor = monitorResponse.data;
     state.alerts = alertsResponse.data.alerts || [];
-    if (resultDialog.open && !state.alerts.some((a) => a.id === resultDialog.dataset.alert && a.status !== 'RESOLVED')) closeDialog(resultDialog);
+    if (resultDialog.open && !state.alerts.some((a) => a.id === resultDialog.dataset.alert && activeAlert(a))) closeDialog(resultDialog);
     renderMonitor();
   } catch (error) {
     if (campaignId !== state.selectedCampaignId) return;
@@ -756,7 +762,9 @@ async function showResult(alertId) {
                     <div class="result-answer">
                       <strong>${Number(answer.questionNumber)}</strong>
                       <span>${escapeMarkup(answer.question)}</span>
-                      <span>${escapeMarkup(answer.label)}${answer.points == null ? '' : ` (${Number(answer.points)})`}</span>
+                      <span>${escapeMarkup(answer.label)}${answer.points == null ? '' : ` (${Number(answer.points)})`}
+                        ${answer.rawPoints != null && Number(answer.rawPoints) !== Number(answer.points)
+                          ? `<small>Escala inversa · Valor original ${Number(answer.rawPoints)}</small>` : ''}</span>
                     </div>
                   `).join('') : '<p class="result-answer-empty">No hay respuestas guardadas para revisar.</p>'}
               </div>
@@ -925,7 +933,7 @@ async function initialize() {
       if (selected) {
         await selectCampaign(selected.id);
         const alertId = requestedAlert;
-        if (alertId && requested && state.alerts.some((alert) => alert.id === alertId && alert.status !== 'RESOLVED')) {
+        if (alertId && requested && state.alerts.some((alert) => alert.id === alertId && activeAlert(alert))) {
           await showResult(alertId);
         } else if (alertId) {
           document.getElementById('unavailable-alert').hidden = false;
